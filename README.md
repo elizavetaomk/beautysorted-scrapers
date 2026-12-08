@@ -6,3 +6,4 @@ BeautySorted Supabase DB. Secret: `DB_URL`. Without `DB_URL` a scraper is a dry 
 | Store | Source | Awin mid |
 |---|---|---|
 | Scentsational (scentsational.com) | category listings nightly (~5 min) + product pages for new items; `full` dispatch input = every page (~80 min) | 22373 |
+| The Ayurveda Experience UK (theayurvedaexperience.co.uk) | Shopify `collections/all-products` (storefront "Shop all"; global products.json is full of ad landing copies) | 32005 |

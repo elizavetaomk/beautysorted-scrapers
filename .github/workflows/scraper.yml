@@ -5,13 +5,19 @@ on:
     - cron: '0 21 * * *'
   workflow_dispatch:
     inputs:
+      store:
+        description: 'Which scraper to run'
+        type: choice
+        options: [all, scentsational, ayurveda]
+        default: all
       full:
-        description: 'Full re-scan of every product page (~80 min) — only after classifier changes'
+        description: 'Scentsational: full re-scan of every product page (~80 min) — only after classifier changes'
         type: boolean
         default: false
 
 jobs:
   scentsational:
+    if: ${{ github.event_name == 'schedule' || inputs.store == 'all' || inputs.store == 'scentsational' }}
     runs-on: ubuntu-latest
     timeout-minutes: ${{ inputs.full && 150 || 30 }}
     steps:
@@ -24,3 +30,17 @@ jobs:
           DB_URL: ${{ secrets.DB_URL }}
           FULL: ${{ inputs.full && '1' || '' }}
         run: python scraper_scentsational.py
+
+  ayurveda:
+    if: ${{ github.event_name == 'schedule' || inputs.store == 'all' || inputs.store == 'ayurveda' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install requests psycopg2-binary
+      - env:
+          DB_URL: ${{ secrets.DB_URL }}
+        run: python scraper_ayurveda_experience.py
