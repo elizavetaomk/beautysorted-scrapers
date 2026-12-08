@@ -4,11 +4,16 @@ on:
   schedule:
     - cron: '0 21 * * *'
   workflow_dispatch:
+    inputs:
+      full:
+        description: 'Full re-scan of every product page (~80 min) — only after classifier changes'
+        type: boolean
+        default: false
 
 jobs:
   scentsational:
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: ${{ inputs.full && 150 || 30 }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -17,4 +22,5 @@ jobs:
       - run: pip install requests psycopg2-binary
       - env:
           DB_URL: ${{ secrets.DB_URL }}
+          FULL: ${{ inputs.full && '1' || '' }}
         run: python scraper_scentsational.py

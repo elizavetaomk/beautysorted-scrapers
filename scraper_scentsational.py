@@ -1,22 +1,32 @@
 """Scentsational (UK discount fragrance & beauty retailer, scentsational.com)
 — Awin advertiser 22373, joined 2026-12-08 on BeautySorted's publisher
-2737650. The programme has NO Awin product feed, so products come from the
-store's own product sitemaps + each product page's schema.org JSON-LD.
+2737650. The programme has NO Awin product feed, so we read the store itself.
+
+Fast nightly mode (since 2026-12-08, ~4-6 min instead of ~80):
+1. Category listings (?show=60, ~80 pages) give pid, url, brand, title,
+   price, RRP and image for ~99.8% of the catalogue. Listings only show
+   in-stock products (no OOS markers, every card has a buy button).
+2. Product pages (JSON-LD) are opened ONLY for products not yet in the DB
+   (need category/brand), for sitemap products missing from every listing,
+   and for DB products that dropped off the listings (to confirm they're
+   gone before deleting).
+FULL=1 forces the old mode (every product page, ~80 min) — e.g. to
+re-classify everything after changing classify_store().
 
 Notes found while building this (2026-12-08):
 - scentsational.co.uk is a parked domain for sale — the store is
   www.scentsational.com.
 - The site localises the *currency label* by visitor country (JSON-LD said
   USD from a non-UK IP) but the numeric price is the same GBP base price in
-  every currency. We still pin the session to GBP via /currency/GBP/<path>
-  and refuse any page whose priceCurrency isn't GBP, so a future change to
-  real conversion can never store "$" numbers as "£".
+  every currency. We pin the session to GBP via /currency/GBP/ and refuse
+  product pages whose priceCurrency isn't GBP / listing cards whose price
+  isn't inside a <span class="GBP">.
 - robots.txt asks for Crawl-delay 2 → strictly sequential, 2s between
-  requests (~75 min for ~2,200 products; workflow timeout set accordingly).
-- Old price comes from the visible "RRP: £X" line, not the JSON-LD.
+  requests. The server sometimes drops a connection → retries.
+- Old price comes from the visible "RRP: £X" line.
 
-Env: DB_URL (BeautySorted Supabase). Without it this is a dry run.
-LIMIT=N (optional) → only the first N products per sitemap, for testing.
+Env: DB_URL (BeautySorted Supabase) — without it this is a dry run.
+LIMIT=N → only N sitemap products per sitemap / N listing pages (testing; never writes).
 """
 
 from datetime import datetime, timezone
@@ -32,6 +42,7 @@ import requests
 
 DB_URL = os.environ.get("DB_URL", "")
 LIMIT = int(os.environ.get("LIMIT", "0") or 0)
+FULL = os.environ.get("FULL", "") == "1"
 
 SOURCE_STORE = "Scentsational"
 MARKET = "UK"
@@ -64,7 +75,8 @@ def polite_get(url, timeout=30):
 
 def product_urls():
     r = polite_get(f"{BASE}/sitemap-index.xml")
-    r.raise_for_status()
+    if r is None or r.status_code != 200:
+        raise SystemExit("sitemap-index недоступен — выходим, базу не трогаем")
     maps = sorted(set(re.findall(r"<loc>([^<]*sitemap-products_[^<]*)</loc>", r.text)))
     urls = {}
     for m in maps:
@@ -81,6 +93,90 @@ def product_urls():
                 urls.setdefault(mid.group(1), u)
         print(f"  {m.rsplit('/', 1)[-1]}: {len(locs)}")
     return urls
+
+LISTING_EXTRA = ["arabic-c1324", "k-beauty-c1325"]
+CARD_PRICE_RE = re.compile(r'product__details__prices__price[^"]*"[^>]*>(?:\s|<[^>]+>)*?<span\s+class="GBP"\s*>\s*(?:£|&pound;)\s*([\d,]+\.?\d*)')
+CARD_RRP_RE = re.compile(r'product__details__prices__rrp[^"]*"[^>]*>\s*RRP:(?:\s|<[^>]+>)*?<span\s+class="GBP"\s*>\s*(?:£|&pound;)\s*([\d,]+\.?\d*)')
+CARD_LINK_RE = re.compile(r'product__details__title[^>]*>\s*<a\s[^>]*?href="(/[^"]*-p(\d+))"[^>]*>(.*?)</a>', re.S)
+CARD_BRAND_RE = re.compile(r'^\s*<span>\s*(.*?)\s*</span>(.*)$', re.S)
+CARD_IMG_RE = re.compile(r'data-src="(/images/[^"]+?)_(?:thumb|medium|image)\.(jpg|jpeg|png|webp)"')
+
+
+def category_paths():
+    r = polite_get(f"{BASE}/sitemap-categories.xml")
+    if r is None or r.status_code != 200:
+        raise SystemExit("sitemap-categories недоступен — выходим, базу не трогаем")
+    cats = re.findall(r"<loc>https://www\.scentsational\.com/([^<]+)</loc>", r.text)
+    return list(dict.fromkeys([c for c in cats if re.search(r"-c\d+$", c)] + LISTING_EXTRA))
+
+
+def parse_cards(page_html):
+    out = []
+    chunks = page_html.split('data-infid')[1:]
+    for ch in chunks:
+        m = CARD_LINK_RE.search(ch)
+        if not m:
+            continue
+        path, pid, title_html = m.group(1), m.group(2), m.group(3)
+        bm = CARD_BRAND_RE.match(title_html)
+        brand = clean_text(bm.group(1)) if bm else None
+        rest = clean_text(bm.group(2) if bm else title_html)
+        pm = CARD_PRICE_RE.search(ch)
+        if not pm:
+            continue
+        rm = CARD_RRP_RE.search(ch)
+        im = CARD_IMG_RE.search(ch)
+        out.append({
+            "pid": pid,
+            "path": path.lstrip("/"),
+            "brand": brand,
+            "name": f"{brand} {rest}".strip() if brand else rest,
+            "price": money(pm.group(1)),
+            "rrp": money(rm.group(1)) if rm else None,
+            "image": f"{BASE}{im.group(1)}_image.{im.group(2)}" if im else None,
+        })
+    return out
+
+
+def crawl_listings(stats):
+    found = {}
+    cats = category_paths()
+    pages = 0
+    for c in cats:
+        page = 1
+        while True:
+            r = polite_get(f"{BASE}/{c}?show=60&page={page}")
+            pages += 1
+            if r is None or r.status_code != 200:
+                stats[f"listing http {r.status_code if r is not None else 'error'}"] += 1
+                raise SystemExit(f"Листинг {c} p{page} недоступен — выходим, базу не трогаем")
+            cards = parse_cards(r.text)
+            for cd in cards:
+                found.setdefault(cd["pid"], cd)
+            tot = re.findall(r"(\d[\d,]*)\s*(?:products|items|results)", r.text, re.I)
+            total = int(tot[0].replace(",", "")) if tot else 0
+            if not cards or page * 60 >= total or (LIMIT and pages >= LIMIT):
+                break
+            page += 1
+        if LIMIT and pages >= LIMIT:
+            break
+    print(f"Листинги: {len(cats)} категорий, {pages} страниц, {len(found)} товаров")
+    return found
+
+
+def db_existing():
+    """external_id → (category, subcategory, product_type, brand) for this store."""
+    if not DB_URL:
+        return {}
+    import psycopg2
+    conn = psycopg2.connect(DB_URL)
+    cur = conn.cursor()
+    cur.execute("SELECT external_id, category, subcategory, product_type, brand, name, product_url "
+                "FROM products WHERE source_store = %s", (SOURCE_STORE,))
+    rows = {r[0]: r[1:] for r in cur.fetchall()}
+    conn.close()
+    return rows
+
 
 # ── classification ─────────────────────────────────────────────────────
 SKIP_RE = re.compile(r"\b(sample|tester|vial|gift card|gift voucher|carrier bag|gift wrap|refill pump)\b", re.I)
@@ -352,29 +448,7 @@ def parse_product(pid, url, stats):
     }
 
 
-def save_to_supabase(products):
-    import psycopg2
-    import psycopg2.extras
-    in_stock_list = [p for p in products if p["in_stock"]]
-    valid_ids = [p["external_id"] for p in in_stock_list]
-    conn = psycopg2.connect(DB_URL)
-    cur = conn.cursor()
-
-    cur.execute("SELECT count(*) FROM products WHERE source_store = %s", (SOURCE_STORE,))
-    existing = cur.fetchone()[0]
-    # Mass-delete guard: a broken/partial feed must not wipe the store.
-    if existing > 50 and len(valid_ids) < existing * 0.5:
-        print(f"⚠️  Фид дал {len(valid_ids)} при {existing} в базе — меньше половины, ничего не удаляем и не пишем.")
-        conn.close()
-        sys.exit(1)
-
-    cur.execute(
-        "DELETE FROM products WHERE source_store = %s AND external_id != ALL(%s)",
-        (SOURCE_STORE, valid_ids),
-    )
-    print(f"Удалено устаревших: {cur.rowcount}")
-
-    upsert = """
+UPSERT_SQL = """
         INSERT INTO products (
             external_id, name, brand, source_store, subtitle,
             image_url, images, image_hover_url, product_url, category_url,
@@ -411,43 +485,127 @@ def save_to_supabase(products):
             description     = EXCLUDED.description,
             updated_at      = NOW()
     """
-    psycopg2.extras.execute_batch(cur, upsert, in_stock_list, page_size=200)
+
+
+def save_fast(full_rows, price_updates, delete_ids, existing_count):
+    import psycopg2
+    import psycopg2.extras
+    # Mass-delete guard: a broken listing crawl must never wipe the store.
+    if existing_count and len(delete_ids) > max(50, existing_count * 0.3):
+        print(f"⚠️  К удалению {len(delete_ids)} из {existing_count} — подозрительно много, ничего не пишем.")
+        sys.exit(1)
+    conn = psycopg2.connect(DB_URL)
+    cur = conn.cursor()
+    if delete_ids:
+        cur.execute("DELETE FROM products WHERE source_store = %s AND external_id = ANY(%s)",
+                    (SOURCE_STORE, list(delete_ids)))
+        print(f"Удалено (нет на сайте / нет в наличии): {cur.rowcount}")
+    if price_updates:
+        psycopg2.extras.execute_batch(cur, """
+            UPDATE products SET
+                price_current  = %(price_current)s,
+                price_original = %(price_original)s,
+                discount_type  = %(discount_type)s,
+                availability   = 'in_stock',
+                in_stock       = true,
+                last_seen_at   = %(last_seen_at)s,
+                image_url      = CASE WHEN image_url_override OR %(image_url)s IS NULL THEN image_url ELSE %(image_url)s END,
+                images         = CASE WHEN image_url_override OR %(image_url)s IS NULL THEN images ELSE ARRAY[%(image_url)s] END,
+                updated_at     = NOW()
+            WHERE external_id = %(external_id)s
+        """, price_updates, page_size=200)
+        print(f"Обновлены цены/наличие: {len(price_updates)}")
     conn.commit()
-    print(f"Сохранено/обновлено: {len(in_stock_list)}")
     conn.close()
+    if full_rows:
+        save_to_supabase_upsert_only(full_rows)
+
+
+def save_to_supabase_upsert_only(rows):
+    """Upsert full product rows (new / re-verified products) — no deletes."""
+    import psycopg2
+    import psycopg2.extras
+    in_stock = [r for r in rows if r["in_stock"]]
+    if not in_stock:
+        return
+    conn = psycopg2.connect(DB_URL)
+    cur = conn.cursor()
+    psycopg2.extras.execute_batch(cur, UPSERT_SQL, in_stock, page_size=200)
+    conn.commit()
+    conn.close()
+    print(f"Добавлено/обновлено полностью: {len(in_stock)}")
 
 
 def main():
     print("=" * 50)
-    print("SCENTSATIONAL (scentsational.com, UK)")
+    print("SCENTSATIONAL (scentsational.com, UK)" + (" — FULL" if FULL else " — fast"))
     print("=" * 50)
     t0 = time.time()
+    stats = Counter()
     polite_get(f"{BASE}/currency/GBP/")  # pin session currency
-    urls = product_urls()
-    print(f"Уникальных товаров в sitemap: {len(urls)}")
-    stats, products = Counter(), []
-    for i, (pid, url) in enumerate(urls.items(), 1):
-        p = parse_product(pid, url, stats)
-        if p:
-            products.append(p)
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+
+    listings = {} if FULL else crawl_listings(stats)
+    sitemap = product_urls()
+    print(f"Sitemap: {len(sitemap)} товаров")
+    existing = db_existing()
+    ex_pids = {e.split("-", 1)[1] for e in existing}
+
+    if FULL:
+        to_fetch = list(sitemap)
+    else:
+        new = [pid for pid in dict.fromkeys(list(listings) + list(sitemap)) if pid not in ex_pids]
+        dropped = [pid for pid in ex_pids if pid not in listings]
+        to_fetch = list(dict.fromkeys(new + dropped))
+        print(f"Новых: {len(new)}, пропали с листингов (проверим страницу): {len(dropped)}")
+        if not DB_URL:
+            to_fetch = to_fetch[:25]
+            print("Сухой прогон без базы — открываем только первые 25 страниц товаров для проверки.")
+
+    full_rows, gone = [], set()
+    for i, pid in enumerate(to_fetch, 1):
+        url = (f"{BASE}/{listings[pid]['path']}" if pid in listings else
+               sitemap.get(pid) or (existing.get(f"scentsational-{pid}") or (None,) * 6)[5])
+        row = parse_product(pid, url, stats) if url else None
+        if row and row["in_stock"]:
+            full_rows.append(row)
+        elif f"scentsational-{pid}" in existing:
+            gone.add(f"scentsational-{pid}")
         if i % 200 == 0:
-            print(f"  … {i}/{len(urls)} ({int(time.time() - t0)}s)")
-    print(f"Принято: {len(products)} (в наличии {sum(p['in_stock'] for p in products)}), "
-          f"за {int(time.time() - t0)}s")
+            print(f"  … {i}/{len(to_fetch)} страниц товаров ({int(time.time() - t0)}s)")
+
+    fetched = {r["external_id"] for r in full_rows}
+    price_updates = []
+    for pid, cd in listings.items():
+        eid = f"scentsational-{pid}"
+        if eid not in existing or eid in fetched or not cd["price"]:
+            continue
+        orig = f"£{cd['rrp']:.2f}" if cd["rrp"] and cd["rrp"] > cd["price"] + 0.009 else None
+        price_updates.append({
+            "external_id": eid, "price_current": f"£{cd['price']:.2f}", "price_original": orig,
+            "discount_type": "sale" if orig else "none", "last_seen_at": today, "image_url": cd["image"],
+        })
+    if FULL:
+        gone = set(existing) - fetched
+
+    print(f"Итого: полных строк {len(full_rows)}, обновлений цен {len(price_updates)}, "
+          f"к удалению {len(gone)}, за {int(time.time() - t0)}s")
     for k, v in stats.most_common():
         print(f"  отброшено — {k}: {v}")
-    for (c, s), n in Counter((p["category"], p["subcategory"]) for p in products).most_common():
-        print(f"  {c} / {s}: {n}")
-    for p in products[:40]:
-        print(f"  [{p['category']} / {p['subcategory']} / {p['product_type']}] {p['brand']} | {p['name']} | "
-              f"{p['price_current']} (RRP {p['price_original']}) {'' if p['in_stock'] else 'OOS'}")
+    for (c, sub), n in Counter((p["category"], p["subcategory"]) for p in full_rows).most_common():
+        print(f"  {c} / {sub}: {n}")
+    for p in full_rows[:15]:
+        print(f"  [{p['category']} / {p['subcategory']} / {p['product_type']}] {p['name']} | "
+              f"{p['price_current']} (RRP {p['price_original']})")
+    for cd in list(listings.values())[:10]:
+        print(f"  листинг: {cd['name']} | £{cd['price']} RRP {cd['rrp']} | {cd['image']}")
     if not DB_URL:
         print("DB_URL не задан — сухой прогон, в базу ничего не пишем.")
         return
     if LIMIT:
-        print("LIMIT задан — тестовый прогон, в базу не пишем (иначе удалится всё остальное).")
+        print("LIMIT задан — тестовый прогон, в базу не пишем.")
         return
-    save_to_supabase(products)
+    save_fast(full_rows, price_updates, gone, len(existing))
     print("Готово!")
 
 

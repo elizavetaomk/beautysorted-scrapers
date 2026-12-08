@@ -5,4 +5,4 @@ BeautySorted Supabase DB. Secret: `DB_URL`. Without `DB_URL` a scraper is a dry 
 
 | Store | Source | Awin mid |
 |---|---|---|
-| Scentsational (scentsational.com) | sitemap + JSON-LD (no Awin feed) | 22373 |
+| Scentsational (scentsational.com) | category listings nightly (~5 min) + product pages for new items; `full` dispatch input = every page (~80 min) | 22373 |
