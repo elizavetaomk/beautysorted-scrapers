@@ -19,7 +19,10 @@ jobs:
   scentsational:
     if: ${{ github.event_name == 'schedule' || inputs.store == 'all' || inputs.store == 'scentsational' }}
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ inputs.full && 150 || 30 }}
+    # 150 always: a normal night takes ~5 min, but any night with many new
+    # products (first load, store relaunch) opens every product page (~80 min).
+    # A 30-min cap silently killed the first load on 2026-12-08.
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
