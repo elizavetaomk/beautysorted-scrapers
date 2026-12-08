@@ -43,6 +43,10 @@ import requests
 DB_URL = os.environ.get("DB_URL", "")
 LIMIT = int(os.environ.get("LIMIT", "0") or 0)
 FULL = os.environ.get("FULL", "") == "1"
+# Fast mode also re-opens up to this many existing products a night whose
+# barcode was never checked (column added 2026-12-08) — backfills the
+# catalogue over ~a week without one long run.
+BACKFILL_MAX = int(os.environ.get("BACKFILL_MAX", "250"))
 
 SOURCE_STORE = "Scentsational"
 MARKET = "UK"
@@ -165,13 +169,13 @@ def crawl_listings(stats):
 
 
 def db_existing():
-    """external_id → (category, subcategory, product_type, brand) for this store."""
+    """external_id → (category, subcategory, product_type, brand, name, product_url, barcode)."""
     if not DB_URL:
         return {}
     import psycopg2
     conn = psycopg2.connect(DB_URL)
     cur = conn.cursor()
-    cur.execute("SELECT external_id, category, subcategory, product_type, brand, name, product_url "
+    cur.execute("SELECT external_id, category, subcategory, product_type, brand, name, product_url, barcode "
                 "FROM products WHERE source_store = %s", (SOURCE_STORE,))
     rows = {r[0]: r[1:] for r in cur.fetchall()}
     conn.close()
@@ -417,6 +421,10 @@ def parse_product(pid, url, stats):
     img = (BASE + img) if img and img.startswith("/") else img
     in_stock = "InStock" in str(offer.get("availability") or "")
     size = SIZE_RE.search(name)
+    # GTIN from JSON-LD ("gtin13" here, sometimes a 12-digit UPC). "" means
+    # "checked, retailer gives none" so the nightly backfill skips it.
+    gtin = next((str(ld.get(k)).strip() for k in ("gtin13", "gtin", "gtin14", "gtin12", "gtin8") if ld.get(k)), "")
+    gtin = gtin if re.fullmatch(r"\d{8,14}", gtin) and set(gtin) != {"0"} else ""
     dm = DESC_RE.search(r.text)
     desc = clean_text(dm.group(1)) if dm else ""
     if desc.lower() == name.lower() or len(desc) < 40:
@@ -445,6 +453,7 @@ def parse_product(pid, url, stats):
         "availability": "in_stock" if in_stock else "out_of_stock",
         "in_stock": in_stock,
         "description": desc[:4000],
+        "barcode": gtin,
     }
 
 
@@ -454,13 +463,13 @@ UPSERT_SQL = """
             image_url, images, image_hover_url, product_url, category_url,
             last_seen_at, category, subcategory, product_type, discount_type,
             price_current, price_original, currency, market,
-            availability, in_stock, description, updated_at
+            availability, in_stock, description, barcode, updated_at
         ) VALUES (
             %(external_id)s, %(name)s, %(brand)s, %(source_store)s, %(subtitle)s,
             %(image_url)s, %(images)s, %(image_hover_url)s, %(product_url)s, %(category_url)s,
             %(last_seen_at)s, %(category)s, %(subcategory)s, %(product_type)s, %(discount_type)s,
             %(price_current)s, %(price_original)s, %(currency)s, %(market)s,
-            %(availability)s, %(in_stock)s, %(description)s, NOW()
+            %(availability)s, %(in_stock)s, %(description)s, %(barcode)s, NOW()
         )
         ON CONFLICT (external_id) DO UPDATE SET
             name            = EXCLUDED.name,
@@ -483,6 +492,7 @@ UPSERT_SQL = """
             availability    = EXCLUDED.availability,
             in_stock        = EXCLUDED.in_stock,
             description     = EXCLUDED.description,
+            barcode         = EXCLUDED.barcode,
             updated_at      = NOW()
     """
 
@@ -556,8 +566,11 @@ def main():
     else:
         new = [pid for pid in dict.fromkeys(list(listings) + list(sitemap)) if pid not in ex_pids]
         dropped = [pid for pid in ex_pids if pid not in listings]
-        to_fetch = list(dict.fromkeys(new + dropped))
-        print(f"Новых: {len(new)}, пропали с листингов (проверим страницу): {len(dropped)}")
+        backfill = [e.split("-", 1)[1] for e, v in existing.items()
+                    if v[6] is None and e.split("-", 1)[1] in listings][:BACKFILL_MAX]
+        to_fetch = list(dict.fromkeys(new + dropped + backfill))
+        print(f"Новых: {len(new)}, пропали с листингов (проверим страницу): {len(dropped)}, "
+              f"дозаполняем штрихкод: {len(backfill)}")
         if not DB_URL:
             to_fetch = to_fetch[:25]
             print("Сухой прогон без базы — открываем только первые 25 страниц товаров для проверки.")
