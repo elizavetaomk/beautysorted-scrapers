@@ -111,7 +111,9 @@ jobs:
   # Shopify shops without an Awin feed yet (scraper_shopify_shops.py STORES).
   # One runner per shop: Shopify rate-limits per IP, separate runners = separate IPs.
   shopify:
-    if: ${{ github.event_name == 'schedule' || inputs.store == 'all' || inputs.store == 'shopify' }}
+    # After the Awin feed jobs: concurrent upserts deadlock on the brands trigger.
+    needs: [ayurveda, perfumeclick, purebeauty, mybeauty, opulensi]
+    if: ${{ always() && (github.event_name == 'schedule' || inputs.store == 'all' || inputs.store == 'shopify') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
