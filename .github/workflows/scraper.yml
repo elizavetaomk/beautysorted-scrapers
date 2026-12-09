@@ -8,7 +8,7 @@ on:
       store:
         description: 'Which scraper to run'
         type: choice
-        options: [all, scentsational, ayurveda]
+        options: [all, scentsational, ayurveda, perfumeclick]
         default: all
       full:
         description: 'Scentsational: full re-scan of every product page (~80 min) — only after classifier changes'
@@ -47,3 +47,18 @@ jobs:
       - env:
           DB_URL: ${{ secrets.DB_URL }}
         run: python scraper_ayurveda_experience.py
+
+  perfumeclick:
+    if: ${{ github.event_name == 'schedule' || inputs.store == 'all' || inputs.store == 'perfumeclick' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install requests psycopg2-binary
+      - env:
+          DB_URL: ${{ secrets.DB_URL }}
+          AWIN_FEED_KEY: ${{ secrets.AWIN_FEED_KEY }}
+        run: python scraper_perfumeclick.py
