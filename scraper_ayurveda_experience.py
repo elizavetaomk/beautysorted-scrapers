@@ -78,7 +78,7 @@ TITLE_RULES = [
     (re.compile(r"\bbody\b.*\b(oil|elixir)\b|\b(massage|abhyanga)\b.*\boil\b", re.I), "Bath & Body", "Body Oils"),
     (re.compile(r"\bbody\b.*\b(cream|lotion|butter|soother|balm)\b|\b(cream|lotion|butter)\b.*\bbody\b", re.I), "Bath & Body", "Body Moisturisers"),
     (re.compile(r"\bbody\b.*\b(wash|cleanser|soap)\b|\bsoap\b|\bbath\b", re.I), "Bath & Body", "Body Wash"),
-    (re.compile(r"\bhand\b|\bfoot\b|\bfeet\b", re.I), "Bath & Body", "Hand Care"),
+    (re.compile(r"\bhand\b|\bfoot\b|\bfeet\b", re.I), "Bath & Body", "Hand & Foot Care"),
     (re.compile(r"\boil-free\b", re.I), "Skincare", "Moisturisers"),
     (re.compile(r"\bserum\b", re.I), "Skincare", "Serums"),
     (re.compile(r"\b(face oil|facial oil|kumkumadi|kesaradi|elixir|tailam|thailam|oil)\b", re.I), "Skincare", "Face Oils"),

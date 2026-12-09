@@ -197,7 +197,7 @@ OTHER_CATS = [
     # (regex, category, subcategory)
     (re.compile(r"\b(shower gel|body wash|bath|soap)\b", re.I), "Bath & Body", "Body Wash"),
     (re.compile(r"\b(body lotion|body cream|body milk|body butter|deodorant|deo stick|antiperspirant)\b", re.I), "Bath & Body", "Body Moisturisers"),
-    (re.compile(r"\b(hand cream|hand wash)\b", re.I), "Bath & Body", "Hand Care"),
+    (re.compile(r"\b(hand cream|hand wash)\b", re.I), "Bath & Body", "Hand & Foot Care"),
     (re.compile(r"\b(body oil|dry oil)\b", re.I), "Bath & Body", "Body Oils"),
     (re.compile(r"\b(shampoo)\b", re.I), "Haircare", "Shampoo"),
     (re.compile(r"\b(conditioner)\b", re.I), "Haircare", "Conditioner"),
@@ -261,7 +261,7 @@ def gender_sub(text):
     return None
 
 
-def classify_store(name, store_cats, section):
+def _classify_store_raw(name, store_cats, section):
     """Store's own category names first, name-based rules as fallback.
     section = 'women' | 'men' | '' (from the URL's top-level segment)."""
     cats = " / ".join(store_cats)
@@ -305,6 +305,94 @@ def classify_store(name, store_cats, section):
             return c
         return "Bath & Body", sub, None
     return target, sub, ptype
+
+
+# Cheap hair/nail bits nobody price-compares (user decision 2026-12-09):
+# clips, grips, pins, bands, scrunchies, rollers, perm rods, combs, nail files…
+SMALL_ACCESSORY_RE = re.compile(
+    r"\b(clips?|clamps?|grips|wavey grips?|kirby|bobby pins?|hair ?pins?|pins?|hair ?bands?|headbands?|"
+    r"scrunchies?|scrunchie|elastics?|hair ?ties?|bobbles?|snoods?|hair ?nets?|rollers|"
+    r"curlers? (?:pack|set)|perm rods?|rods|combs?|tail comb|sectioning|nail files?|"
+    r"emery boards?|toe separators?|cotton (?:pads|buds|wool)|tissues|wipes|shower caps?|"
+    r"klipz|hair grips?|slides|claw)\b", re.I)
+# Real devices that may share those words — never dropped as accessories.
+# A size ("250ml", "75g") or a "+" (gift set listing its contents) means the
+# accessory word is just a freebie inside a real product → keep it.
+REAL_PRODUCT_RE = re.compile(r"\d\s?(ml|g|oz)\b|\+", re.I)
+HOME_FRAGRANCE_RE = re.compile(r"\b(candle|diffuser|room spray|room mist|wax melt|home fragrance)\b", re.I)
+DEVICE_RE = re.compile(r"\b(clipper|trimmer|dryer|straightener|styler|curling (?:iron|wand|tong)|"
+                       r"hot brush|air ?wrap|shaver)", re.I)
+
+# Second pass for products the first pass left without a subcategory (or
+# filed in the store's wrong top category). Order matters: first match wins.
+REFINE_RULES = [
+    (r"\b(perfume mist|hair & body perfume|body mist|body spray|hair mist|body & hair mist|body and hair mist|fragrance mist|all over body spray|perfumed body mist)\b", "Fragrance", "Body Mists"),
+    (r"\b(deodorant|deo\b|anti ?-?perspirant|roll[- ]on)", "Bath & Body", "Deodorants"),
+    (r"\b(self[- ]?tan|tanning|tan mousse|tan remover|tanning mitt|bronzing drops|self tanning)", "Bath & Body", "Self Tan"),
+    (r"\b(bath bombs?|bath fizzers?|shower gel|shower foam|shower whip|shower cream|shower oil|body wash|bath foam|bath oil|bath salts?|bath soak|soap|3 in 1 shower)", "Bath & Body", "Body Wash"),
+    (r"\b(hand cream|hand wash|hand sanitiser|handrub|hand balm|foot cream|foot treatment|pedicure)", "Bath & Body", "Hand & Foot Care"),
+    (r"\b(body cream|body lotion|body butter|body milk|bum bum|body moisturi[sz]er|body souffl|body balm|body gel)", "Bath & Body", "Body Moisturisers"),
+    (r"\b(body oil|glow oil|massage oil|dry oil)\b", "Bath & Body", "Body Oils"),
+    (r"\b(body scrub|body polish|body exfoliat)", "Bath & Body", "Body Scrubs"),
+    (r"\b(nail polish|nail lacquer|nail colou?r|lacquer|manicure|top coat|base coat|nail)", "Makeup", "Nails"),
+    (r"\b(mascara|eyeliner|eye ?shadow|eye pencil|eyelash|lashes|kohl|brow|lash|liner|pencil|eye colou?r|eye stylo)", "Makeup", "Eyes"),
+    (r"\b(lipstick|lip gloss|lip liner|lip pencil|lip stain|lip tint|lip lacquer)", "Makeup", "Lips"),
+    (r"\b(palette|makeup stick|make-up stick|cushion|cc cream|bb cream|cc\+|setting spray|make-?up fixer|fixing spray|illuminat|contour|bronz|blush|highlight|foundation|concealer|powder|primer|click stick|touche eclat|panstick|makeup\\b|tint|glitter|base)", "Makeup", "Face"),
+    (r"\b(brush|sponge|vanity|make-?up bag|cosmetic bag|sharpener|tweezer)", "Makeup", "Brushes & Tools"),
+    (r"\b(hair colou?r|colorsmetique|permanent|semi[- ]permanent|developer|welloxon|oxidant|peroxide|colou?r filters|cromatone|voil[aà]|bleach|lightener|root touch|hair dye|toner\b.*hair|precision blend|colour set|color set|cromatics|headpaint|direct colou?r|touch up|colou?r)", "Haircare", "Hair Colour"),
+    (r"(clipper|trimmer|dryer|straightener|straigtener|styler|curling|hot brush|blade|paddle|brush|scissors|cutting guides)", "Haircare", "Hair Tools"),
+    (r"\b(shampoo)", "Haircare", "Shampoo"),
+    (r"\b(conditioner|conditoner|detangl)", "Haircare", "Conditioner"),
+    (r"\b(mask|treatment|oil|serum|repair|scalp|dermabrasion|elixir|leave[- ]in|balm|curlixir|masque|bond|plex|filler|enhancer|amino|detox|protein|protector)", "Haircare", "Treatments & Masks"),
+    (r"\b(fibre|fiber|foam|mousse|root lifter|lifter|curl|setting lotion|brilliantine|crafter|texture|spray|wax|gel|clay|paste|pomade|cream|putty|hold|volum|hairspray|gum|mud|mist|lotion|creme)", "Haircare", "Styling"),
+    (r"\b(gift set|set|kit|pieces|bundle|duo|trio|collection|travel)", None, "Gift Sets"),
+    (r"\b(ampoule|concentrate|booster|serum|drops|complex|corrector|treatment|matrix|aquagel)", "Skincare", "Serums"),
+    (r"\b(eye cream|eye gel|eye patch|eye pad|eye contour|eye balm)", "Skincare", "Eye Care"),
+    (r"\b(sleeping pack|sleeping mask|mask|masque|patch)", "Skincare", "Face Masks"),
+    (r"\b(pad|pads|toner|tonic|essence|mist|spray|lotion|softener)", "Skincare", "Toners & Essences"),
+    (r"\b(face oil|facial oil|night oil|oil)\b", "Skincare", "Face Oils"),
+    (r"\b(exfoliat|peel|scrub|aha|bha)", "Skincare", "Exfoliators"),
+    (r"\b(lip balm|lip care|lip mask|lip oil)", "Skincare", "Lip Care"),
+    (r"\b(cleans|micellar|wash|foam|remover|polisher)", "Skincare", "Cleansers"),
+    (r"\b(spf|sun)", "Skincare", "SPF"),
+    (r"\b(cream|moistur|hydrat|gel|balm|emulsion|fluid|lotion|creme|crème)", "Skincare", "Moisturisers"),
+]
+REFINE_RULES = [(re.compile(rx, re.I), c, s) for rx, c, s in REFINE_RULES]
+# Which categories a store-filed product may be moved into by REFINE_RULES.
+# Hair/skin/makeup rules only apply inside their own category (a "hair mask"
+# must not become a face mask); body-care and fragrance-mist rules may pull
+# products out of any category (PC files shower gels and deodorants under
+# Skincare).
+CROSS_CATS = {"Bath & Body", "Fragrance"}
+
+
+def refine(name, category, subcategory):
+    if subcategory:
+        return category, subcategory
+    if category == "Fragrance" and MEN_RE.search(name) and WOMEN_RE.search(name):
+        return category, "Unisex Fragrance"
+    for rx, cat, sub in REFINE_RULES:
+        if not rx.search(name):
+            continue
+        if cat is None:                       # gift-set rule keeps the category
+            if category in ("Skincare", "Fragrance", "Haircare", "Makeup", "Bath & Body"):
+                return category, sub
+            continue
+        if cat == category or cat in CROSS_CATS or (cat == "Makeup" and category == "Skincare"):
+            return cat, sub
+    return category, subcategory
+
+
+def classify_store(name, store_cats, section):
+    if HOME_FRAGRANCE_RE.search(name):
+        return None
+    if SMALL_ACCESSORY_RE.search(name) and not DEVICE_RE.search(name) and not REAL_PRODUCT_RE.search(name):
+        return None
+    c = _classify_store_raw(name, store_cats, section)
+    if not c:
+        return None
+    cat, sub = refine(name, c[0], c[1])
+    return cat, sub, c[2] if cat == "Fragrance" else None
 
 
 def classify(name, cat_text):
