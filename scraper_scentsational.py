@@ -169,13 +169,13 @@ def crawl_listings(stats):
 
 
 def db_existing():
-    """external_id → (category, subcategory, product_type, brand, name, product_url, barcode)."""
+    """external_id → (category, subcategory, product_type, brand, name, product_url, barcode, description)."""
     if not DB_URL:
         return {}
     import psycopg2
     conn = psycopg2.connect(DB_URL)
     cur = conn.cursor()
-    cur.execute("SELECT external_id, category, subcategory, product_type, brand, name, product_url, barcode "
+    cur.execute("SELECT external_id, category, subcategory, product_type, brand, name, product_url, barcode, description "
                 "FROM products WHERE source_store = %s", (SOURCE_STORE,))
     rows = {r[0]: r[1:] for r in cur.fetchall()}
     conn.close()
@@ -496,10 +496,21 @@ def money(v):
 
 
 def clean_text(s):
-    s = html.unescape(s or "")
-    s = re.sub(r"<\s*br\s*/?>|</p>|</li>", "\n", s, flags=re.I)
+    s = s or ""
+    # Some shops send HTML escaped twice (&amp;lt;p&amp;gt;) — found 2026-12-09
+    # on 1,418 Scentsational descriptions: unescape until it stops changing.
+    for _ in range(3):
+        u = html.unescape(s)
+        if u == s:
+            break
+        s = u
+    s = re.sub(r"<\s*br\s*/?>|</p>|</li>|</div>|</h[1-6]>", "\n", s, flags=re.I)
     s = re.sub(r"<li[^>]*>", "• ", s, flags=re.I)
-    s = re.sub(r"<[^>]+>", "", s)
+    # quote-aware: attribute values may contain ">" (Tailwind classes like
+    # "[&:has(x)>*]:…" in descriptions pasted from a chat app)
+    s = re.sub(r"<(?:\"[^\"]*\"|'[^']*'|[^'\">])*>", "", s)
+    s = re.sub(r"</?(?:[a-zA-Z][^<]*)?$", "", s)   # tag cut off by a length limit
+    s = re.sub(r"&[#a-zA-Z0-9]*$", "", s)      # half an entity at the very end
     s = re.sub(r"[ \t]+", " ", s)
     s = re.sub(r"\n\s*\n+", "\n\n", s)
     return s.strip()
@@ -648,7 +659,7 @@ UPSERT_SQL = """
     """
 
 
-def save_fast(full_rows, price_updates, delete_ids, existing_count, cat_updates=()):
+def save_fast(full_rows, price_updates, delete_ids, existing_count, cat_updates=(), desc_updates=()):
     import psycopg2
     import psycopg2.extras
     # Mass-delete guard: a broken listing crawl must never wipe the store.
@@ -682,6 +693,10 @@ def save_fast(full_rows, price_updates, delete_ids, existing_count, cat_updates=
             WHERE external_id = %(external_id)s AND NOT COALESCE(category_override, false)
         """, list(cat_updates), page_size=200)
         print(f"Обновлены категории: {len(cat_updates)}")
+    if desc_updates:
+        psycopg2.extras.execute_batch(cur, "UPDATE products SET description = %(description)s WHERE external_id = %(external_id)s",
+                                      list(desc_updates), page_size=200)
+        print(f"Перечищены описания: {len(desc_updates)}")
     conn.commit()
     conn.close()
     if full_rows:
@@ -760,7 +775,7 @@ def main():
 
     # Rule changes reach already-stored products in the normal ~5-min run:
     # name-based rules are re-applied from the DB copy, no page visits.
-    cat_updates = []
+    cat_updates, desc_updates = [], []
     for eid, v in existing.items():
         if eid in fetched or eid in gone:
             continue
@@ -771,7 +786,13 @@ def main():
             stats["убрано по правилам (ногти, мелочь)"] += 1
         elif r != (cat, sub):
             cat_updates.append({"external_id": eid, "category": r[0], "subcategory": r[1]})
-    print(f"Перекатегоризировано по названию: {len(cat_updates)}")
+        desc = v[7] or ""
+        if desc:
+            cleaned = clean_text(desc)
+            cleaned = "" if len(cleaned) < 40 or cleaned.lower() == name.lower() else cleaned[:4000]
+            if cleaned != desc:
+                desc_updates.append({"external_id": eid, "description": cleaned})
+    print(f"Перекатегоризировано по названию: {len(cat_updates)}, перечищено описаний: {len(desc_updates)}")
 
     print(f"Итого: полных строк {len(full_rows)}, обновлений цен {len(price_updates)}, "
           f"к удалению {len(gone)}, за {int(time.time() - t0)}s")
@@ -790,7 +811,7 @@ def main():
     if LIMIT:
         print("LIMIT задан — тестовый прогон, в базу не пишем.")
         return
-    save_fast(full_rows, price_updates, gone, len(existing), cat_updates)
+    save_fast(full_rows, price_updates, gone, len(existing), cat_updates, desc_updates)
     print("Готово!")
 
 
