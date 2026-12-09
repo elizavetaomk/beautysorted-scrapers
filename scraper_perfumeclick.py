@@ -10,7 +10,7 @@ Feed facts (checked 2026-12-09):
   "… Him Mens Her Womens Unisex") — names rarely say it.
 - rrp_price is set for ~65% of rows (used as price_original when > price).
 - ean on ~99% of rows → products.barcode (exact cross-store matching).
-- ~100 home-fragrance rows (room sprays, candles, diffusers) — skipped.
+- ~220 home-fragrance rows (candles, diffusers, room sprays) → Fragrance / Home Fragrance.
 
 Classification reuses scraper_scentsational's rules (same categories).
 
@@ -42,7 +42,6 @@ COLUMNS = ("aw_deep_link,product_name,aw_product_id,merchant_product_id,merchant
            "store_price,merchant_deep_link,brand_name,product_type,rrp_price,product_price_old,"
            "in_stock,stock_status,large_image,alternate_image,ean,product_GTIN,keywords")
 
-HOME_RE = re.compile(r"\b(room spray|room scent|room mist|candle|diffuser|reed diffuser|home fragrance|wax melt)\b", re.I)
 SKIP_RE = re.compile(r"\b(tester|sample|vial|gift card|gift voucher|gift wrap|carrier bag)\b", re.I)
 STORE_CAT = {"Fragrance": "Fragrance", "Skincare": "Skincare", "Cosmetics": "Cosmetics",
              "Haircare Products": "Haircare"}
@@ -81,9 +80,6 @@ def process(r, stats, today):
         return None
     if SKIP_RE.search(name):
         stats["тестер / пробник"] += 1
-        return None
-    if HOME_RE.search(f"{name} {r.get('keywords', '')}"):
-        stats["ароматы для дома (свечи, диффузоры)"] += 1
         return None
     price = sc.money(r.get("search_price"))
     if not price:

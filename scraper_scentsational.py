@@ -319,7 +319,7 @@ SMALL_ACCESSORY_RE = re.compile(
 # A size ("250ml", "75g") or a "+" (gift set listing its contents) means the
 # accessory word is just a freebie inside a real product → keep it.
 REAL_PRODUCT_RE = re.compile(r"\d\s?(ml|g|oz)\b|\+", re.I)
-HOME_FRAGRANCE_RE = re.compile(r"\b(candle|diffuser|room spray|room mist|wax melt|home fragrance)\b", re.I)
+HOME_FRAGRANCE_RE = re.compile(r"\b(candles?|reed diffusers?|diffusers?|room sprays?|room mists?|room scent|wax melts?|home fragrance|scent atomiser)\b", re.I)
 DEVICE_RE = re.compile(r"\b(clipper|trimmer|dryer|straightener|styler|curling (?:iron|wand|tong)|"
                        r"hot brush|air ?wrap|shaver)", re.I)
 
@@ -384,8 +384,10 @@ def refine(name, category, subcategory):
 
 
 def classify_store(name, store_cats, section):
-    if HOME_FRAGRANCE_RE.search(name):
-        return None
+    if HOME_FRAGRANCE_RE.search(name) and not re.search(r"\bhair", name, re.I):
+        # Candles/diffusers are kept (Tom Ford, Jo Malone… are real price
+        # comparisons), just in their own subcategory — user 2026-12-09.
+        return "Fragrance", "Home Fragrance", None
     if SMALL_ACCESSORY_RE.search(name) and not DEVICE_RE.search(name) and not REAL_PRODUCT_RE.search(name):
         return None
     c = _classify_store_raw(name, store_cats, section)
