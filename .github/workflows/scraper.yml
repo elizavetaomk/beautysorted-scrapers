@@ -8,7 +8,7 @@ on:
       store:
         description: 'Which scraper to run'
         type: choice
-        options: [all, scentsational, ayurveda, perfumeclick, purebeauty, mybeauty, opulensi, match]
+        options: [all, scentsational, ayurveda, perfumeclick, purebeauty, mybeauty, opulensi, shopify, match]
         default: all
       full:
         description: 'Scentsational: full re-scan of every product page (~80 min) — only after classifier changes'
@@ -108,10 +108,30 @@ jobs:
           AWIN_FEED_KEY: ${{ secrets.AWIN_FEED_KEY }}
         run: python scraper_opulensi.py
 
+  # Shopify shops without an Awin feed yet (scraper_shopify_shops.py STORES).
+  # One runner per shop: Shopify rate-limits per IP, separate runners = separate IPs.
+  shopify:
+    if: ${{ github.event_name == 'schedule' || inputs.store == 'all' || inputs.store == 'shopify' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shop: [escentual, allbeauty, hairbeautyshop, ltlshop, skincupid, lloyds, beautystore]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install requests psycopg2-binary
+      - env:
+          DB_URL: ${{ secrets.DB_URL }}
+        run: python scraper_shopify_shops.py ${{ matrix.shop }}
+
   # Cross-store matching (→ product_group_key, "Compare prices") — after every
   # store has loaded. always(): one failed store must not stop matching the rest.
   match:
-    needs: [scentsational, ayurveda, perfumeclick, purebeauty, mybeauty, opulensi]
+    needs: [scentsational, ayurveda, perfumeclick, purebeauty, mybeauty, opulensi, shopify]
     if: ${{ always() && (github.event_name == 'schedule' || inputs.store == 'all' || inputs.store == 'match') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
