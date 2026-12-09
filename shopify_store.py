@@ -36,9 +36,11 @@ SKIP_VENDOR_RE = re.compile(r"free gift|gift card|sample", re.I)
 SKIP_TITLE_RE = re.compile(r"\b(free gift|gift card|e-?gift|mystery|sample|samples|tester|sachet)\b", re.I)
 # Pharmacy / general-store lines that aren't beauty (LloydsPharmacy etc.).
 NON_BEAUTY_RE = re.compile(r"\b(toothbrush|tooth ?paste|brush heads?|oral-b|denture|mouthwash|floss|condoms?|"
-                           r"lubricant|pregnancy|ovulation|test kit|vitamins?|supplements?|tablets|capsules|"
-                           r"gummies|plasters?|bandage|thermometer|incontinence|nappies|baby wipes|razor blades?|"
-                           r"blood pressure|hearing|contact lens|first aid|painkiller|paracetamol|ibuprofen)\b", re.I)
+                           r"lubricant|pregnancy|ovulation|test kit|multivitamins?|vitamins|supplements?|tablets|capsules|"
+                           r"gummies|plasters?|thermometer|incontinence|nappies|baby (?:wipes|food|milk)|razor blades?|"
+                           r"blood pressure|hearing|contact lens|first aid|painkiller|paracetamol|ibuprofen|"
+                           r"creatine|protein powder|snack|weight management|digestive health|nicotine|essential aids|"
+                           r"formula milk|breast pump|tincture)\b", re.I)
 
 
 def fetch_all(base):
@@ -67,6 +69,27 @@ def fetch_all(base):
     return products
 
 
+WOMEN_TAG_RE = re.compile(r"^(?:gender[:_ -]*)?(?:women|womens|women's|female|ladies|her|for her|femme)$", re.I)
+MEN_TAG_RE = re.compile(r"^(?:gender[:_ -]*)?(?:men|mens|men's|male|him|for him|homme)$", re.I)
+UNISEX_TAG_RE = re.compile(r"^(?:gender[:_ -]*)?unisex$", re.I)
+
+
+def tag_gender(p):
+    """Shopify shops keep fragrance gender in tags ('Women', 'Gender_Male'),
+    not in the description — turn it into a phrase gender_from_text() reads."""
+    tags = p.get("tags") or []
+    if isinstance(tags, str):
+        tags = tags.split(",")
+    tags = [t.strip() for t in tags]
+    if any(UNISEX_TAG_RE.match(t) for t in tags):
+        return " unisex"
+    w = any(WOMEN_TAG_RE.match(t) for t in tags)
+    m = any(MEN_TAG_RE.match(t) for t in tags) or re.search(r"aftershave", p.get("product_type") or "", re.I)
+    if w and m:
+        return " unisex"
+    return " for women" if w else " for men" if m else ""
+
+
 def to_rows(p, base):
     """Shopify product → Awin-feed-shaped dicts, one per available variant."""
     vendor = (p.get("vendor") or "").strip()
@@ -80,6 +103,7 @@ def to_rows(p, base):
     imgs = [i.get("src") for i in p.get("images") or [] if i.get("src")]
     img_by_id = {i.get("id"): i.get("src") for i in p.get("images") or []}
     variants = p.get("variants") or []
+    gender_hint = tag_gender(p)
     out = []
     for v in variants:
         if not v.get("available", True):
@@ -102,7 +126,8 @@ def to_rows(p, base):
             "merchant_deep_link": f"{base}/products/{p.get('handle')}" + (f"?variant={v['id']}" if len(variants) > 1 else ""),
             "brand_name": vendor,
             "description": p.get("body_html") or "",
-            "keywords": " ".join(p.get("tags") or []) if isinstance(p.get("tags"), list) else (p.get("tags") or ""),
+            "keywords": (" ".join(p.get("tags") or []) if isinstance(p.get("tags"), list) else (p.get("tags") or ""))
+                        + gender_hint,
             "ean": v.get("barcode") or "",
             "merchant_product_id": str(v["id"]),
             "aw_product_id": str(v["id"]),
@@ -149,6 +174,8 @@ def run(store, prefix, base, skip_re=None, brand_fix=None, default_cats=None):
         for k, v in DROPPED.items():
             print(f"  примеры «{k}»: {v[:12]}")
         print("  без подкатегории:", [p["name"][:60] for p in rows if not p["subcategory"]][:15])
+        nos = {p["name"] for p in rows if not p["subcategory"]}
+        print("  теги у товаров без подкатегории:", [(x["title"][:40], (x.get("tags") or [])[:12]) for x in raw if x.get("title") in nos][:6])
     for p in rows[:8]:
         print(f"  [{p['category']} / {p['subcategory']}] {p['brand']} | {p['name'][:70]} | {p['price_current']} "
               f"(RRP {p['price_original']})")

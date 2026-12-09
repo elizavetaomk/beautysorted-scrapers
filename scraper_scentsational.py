@@ -326,6 +326,7 @@ DEVICE_RE = re.compile(r"\b(clipper|trimmer|dryer|straightener|styler|curling (?
 # Second pass for products the first pass left without a subcategory (or
 # filed in the store's wrong top category). Order matters: first match wins.
 REFINE_RULES = [
+    (r"\b(led (?:mask|panel|device|light)|light therapy|microcurrent|toning device|facial device|ipl|hair removal device|cleansing device|gua sha device)", "Tools & Devices", None),
     (r"\b(bodyspray|perfumed spray|perfume mist|hair & body perfume|body mist|body spray|hair mist|body & hair mist|body and hair mist|fragrance mist|all over body spray|perfumed body mist)\b", "Fragrance", "Body Mists"),
     (r"\b(deodorant|deo\b|anti ?-?perspirant|roll[- ]on)", "Bath & Body", "Deodorants"),
     (r"\b(gradual tan|self[- ]?tan|tanning|tan mousse|tan remover|tanning mitt|bronzing drops|self tanning)", "Bath & Body", "Self Tan"),
@@ -365,7 +366,7 @@ REFINE_RULES = [(re.compile(rx, re.I), c, s) for rx, c, s in REFINE_RULES]
 # must not become a face mask); body-care and fragrance-mist rules may pull
 # products out of any category (PC files shower gels and deodorants under
 # Skincare).
-CROSS_CATS = {"Bath & Body", "Fragrance"}
+CROSS_CATS = {"Bath & Body", "Fragrance", "Tools & Devices"}
 
 
 BODY_FALLBACK = [
