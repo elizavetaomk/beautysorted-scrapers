@@ -11,3 +11,12 @@ BeautySorted Supabase DB. Secret: `DB_URL`. Without `DB_URL` a scraper is a dry 
 | Pure Beauty (pure-beauty.co.uk) | Awin "Extended" feed fid 110045 (GBP, brand + EAN on every row) | 27882 |
 | MyBeauty.Boutique (mybeauty.boutique) | Awin feed 98142 via `awin_feed.py` — programme NOT joined yet, plain links | 106925 |
 | Opulensi Perfumes (opulensi.com) | Awin feed 112686 via `awin_feed.py` — programme NOT joined yet, plain links | 123248 |
+
+## Cross-store matching
+
+`match_products.py` runs after all stores (job `match`) and fills
+`products.product_group_key`: first by barcode (EAN), then by brand + name +
+size + concentration for rows without a shared barcode. Guards: a store with
+2+ rows in one group is dropped from it; men's/women's versions never merge;
+name-only matches with >6× price gap are skipped. Manual run: dispatch with
+store = `match`.

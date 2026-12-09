@@ -8,7 +8,7 @@ on:
       store:
         description: 'Which scraper to run'
         type: choice
-        options: [all, scentsational, ayurveda, perfumeclick, purebeauty, mybeauty, opulensi]
+        options: [all, scentsational, ayurveda, perfumeclick, purebeauty, mybeauty, opulensi, match]
         default: all
       full:
         description: 'Scentsational: full re-scan of every product page (~80 min) — only after classifier changes'
@@ -107,3 +107,20 @@ jobs:
           DB_URL: ${{ secrets.DB_URL }}
           AWIN_FEED_KEY: ${{ secrets.AWIN_FEED_KEY }}
         run: python scraper_opulensi.py
+
+  # Cross-store matching (→ product_group_key, "Compare prices") — after every
+  # store has loaded. always(): one failed store must not stop matching the rest.
+  match:
+    needs: [scentsational, ayurveda, perfumeclick, purebeauty, mybeauty, opulensi]
+    if: ${{ always() && (github.event_name == 'schedule' || inputs.store == 'all' || inputs.store == 'match') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install psycopg2-binary
+      - env:
+          DB_URL: ${{ secrets.DB_URL }}
+        run: python match_products.py
