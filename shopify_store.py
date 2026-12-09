@@ -16,7 +16,7 @@ GitHub Actions, one store per job.
 Env: DB_URL (dry run without it), MAX_PAGES (test limit).
 """
 
-from collections import Counter
+from collections import Counter, defaultdict
 from datetime import datetime, timezone
 import os
 import re
@@ -33,7 +33,12 @@ UA = {"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit
 DELAY = float(os.environ.get("DELAY", "6"))
 MAX_PAGES = int(os.environ.get("MAX_PAGES", "400"))
 SKIP_VENDOR_RE = re.compile(r"free gift|gift card|sample", re.I)
-SKIP_TITLE_RE = re.compile(r"\b(free gift|gift card|e-?gift|mystery|bundle|sample|tester)\b", re.I)
+SKIP_TITLE_RE = re.compile(r"\b(free gift|gift card|e-?gift|mystery|sample|samples|tester|sachet)\b", re.I)
+# Pharmacy / general-store lines that aren't beauty (LloydsPharmacy etc.).
+NON_BEAUTY_RE = re.compile(r"\b(toothbrush|tooth ?paste|brush heads?|oral-b|denture|mouthwash|floss|condoms?|"
+                           r"lubricant|pregnancy|ovulation|test kit|vitamins?|supplements?|tablets|capsules|"
+                           r"gummies|plasters?|bandage|thermometer|incontinence|nappies|baby wipes|razor blades?|"
+                           r"blood pressure|hearing|contact lens|first aid|painkiller|paracetamol|ibuprofen)\b", re.I)
 
 
 def fetch_all(base):
@@ -67,6 +72,10 @@ def to_rows(p, base):
     vendor = (p.get("vendor") or "").strip()
     title = re.sub(r"\s+", " ", p.get("title") or "").strip()
     if SKIP_VENDOR_RE.search(vendor) or SKIP_TITLE_RE.search(title):
+        DROPPED["подарки / пробники / подарочные карты"].append(title)
+        return []
+    if NON_BEAUTY_RE.search(f"{title} {p.get('product_type') or ''}"):
+        DROPPED["не косметика (аптека и пр.)"].append(title)
         return []
     imgs = [i.get("src") for i in p.get("images") or [] if i.get("src")]
     img_by_id = {i.get("id"): i.get("src") for i in p.get("images") or []}
@@ -77,7 +86,7 @@ def to_rows(p, base):
             continue
         vt = (v.get("title") or "").strip()
         name = title
-        if vt and vt.lower() != "default title" and vt.lower() not in title.lower():
+        if vt and vt.lower() not in ("default title", "default") and vt.lower() not in title.lower():
             name = f"{title} {vt}"
         vimg = img_by_id.get(v.get("image_id")) or (imgs[0] if imgs else None)
         out.append({
@@ -102,7 +111,10 @@ def to_rows(p, base):
     return out
 
 
-def run(store, prefix, base, skip_re=None, brand_fix=None):
+DROPPED = defaultdict(list)
+
+
+def run(store, prefix, base, skip_re=None, brand_fix=None, default_cats=None):
     print("=" * 50)
     print(f"{store.upper()} (Shopify {base})")
     print("=" * 50)
@@ -117,8 +129,11 @@ def run(store, prefix, base, skip_re=None, brand_fix=None):
         for r in variants:
             if brand_fix:
                 r["brand_name"] = brand_fix(r["brand_name"], r["product_name"])
-            cats = [r.pop("_product_type")] if r.get("_product_type") else []
+            pt = r.pop("_product_type", "")
+            cats = ([pt] if pt else []) + list(default_cats or [])
             row = awin_feed.build_row(r, store, prefix, base + "/", cats, today, stats, skip_re)
+            if not row:
+                DROPPED["правила (ногти, мелочь, не косметика)"].append(r["product_name"])
             if not row or row["external_id"] in seen:
                 continue
             seen.add(row["external_id"])
@@ -129,6 +144,11 @@ def run(store, prefix, base, skip_re=None, brand_fix=None):
         print(f"  отброшено — {k}: {n}")
     for (c, s), n in Counter((p["category"], p["subcategory"]) for p in rows).most_common(25):
         print(f"  {c} / {s}: {n}")
+    if os.environ.get("MAX_PAGES"):   # diagnostics in dry runs
+        print("  типы товаров магазина:", Counter(p.get("product_type") for p in raw).most_common(25))
+        for k, v in DROPPED.items():
+            print(f"  примеры «{k}»: {v[:12]}")
+        print("  без подкатегории:", [p["name"][:60] for p in rows if not p["subcategory"]][:15])
     for p in rows[:8]:
         print(f"  [{p['category']} / {p['subcategory']}] {p['brand']} | {p['name'][:70]} | {p['price_current']} "
               f"(RRP {p['price_original']})")

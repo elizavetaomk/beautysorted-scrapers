@@ -12,17 +12,17 @@ import sys
 import shopify_store
 
 STORES = {
-    # key: (source_store, external_id prefix, base URL, Awin advertiser id)
-    "escentual":      ("Escentual",          "escentual",  "https://www.escentual.com",     2991),
-    "allbeauty":      ("allbeauty",          "allbeauty",  "https://www.allbeauty.com",     911),
-    "hairbeautyshop": ("Hair Beauty Shop",   "hairbeauty", "https://hairbeautyshop.co.uk",  132142),
-    "ltlshop":        ("The LTL Shop",       "ltl",        "https://theltlshop.com",        59025),
-    "skincupid":      ("Skin Cupid",         "skincupid",  "https://www.skincupid.co.uk",   131331),
-    "lloyds":         ("LloydsPharmacy",     "lloyds",     "https://lloydspharmacy.com",    119417),
-    "beautystore":    ("The Beauty Store",   "beautystore","https://www.thebeautystore.com",116255),
+    # key: (source_store, external_id prefix, base URL, Awin advertiser id, default category hint)
+    "escentual":      ("Escentual",          "escentual",  "https://www.escentual.com",     2991, None),
+    "allbeauty":      ("allbeauty",          "allbeauty",  "https://www.allbeauty.com",     911, None),
+    "hairbeautyshop": ("Hair Beauty Shop",   "hairbeauty", "https://hairbeautyshop.co.uk",  132142, None),
+    "ltlshop":        ("The LTL Shop",       "ltl",        "https://theltlshop.com",        59025, "Haircare"),
+    "skincupid":      ("Skin Cupid",         "skincupid",  "https://www.skincupid.co.uk",   131331, None),
+    "lloyds":         ("LloydsPharmacy",     "lloyds",     "https://lloydspharmacy.com",    119417, None),
+    "beautystore":    ("The Beauty Store",   "beautystore","https://www.thebeautystore.com",116255, None),
 }
 
 if __name__ == "__main__":
     key = sys.argv[1]
-    store, prefix, base, _awin = STORES[key]
-    shopify_store.run(store=store, prefix=prefix, base=base)
+    store, prefix, base, _awin, hint = STORES[key]
+    shopify_store.run(store=store, prefix=prefix, base=base, default_cats=[hint] if hint else None)
