@@ -310,7 +310,7 @@ def _classify_store_raw(name, store_cats, section):
 # Cheap hair/nail bits nobody price-compares (user decision 2026-12-09):
 # clips, grips, pins, bands, scrunchies, rollers, perm rods, combs, nail files…
 SMALL_ACCESSORY_RE = re.compile(
-    r"\b(clips?|clamps?|grips|wavey grips?|kirby|bobby pins?|hair ?pins?|pins?|hair ?bands?|headbands?|"
+    r"\b(clips?|clamps?|grips|wavey grips?|kirby|bobby pins?|hair ?pins?|strong pins?|pins|hair ?bands?|headbands?|"
     r"scrunchies?|scrunchie|elastics?|hair ?ties?|bobbles?|snoods?|hair ?nets?|rollers|"
     r"curlers? (?:pack|set)|perm rods?|rods|combs?|tail comb|sectioning|nail files?|"
     r"emery boards?|toe separators?|cotton (?:pads|buds|wool)|tissues|wipes|shower caps?|"
@@ -388,15 +388,33 @@ def refine(name, category, subcategory):
 NAIL_RE = re.compile(r"\b(nail|nails|manicure|pedicure kit|cuticle|top coat|base coat|gel polish|varnish|vernis|nail enamel)\b", re.I)
 
 
+def is_unwanted(name):
+    """Name-only drop rules (nails, cheap hair/nail bits)."""
+    return bool(NAIL_RE.search(name) or (SMALL_ACCESSORY_RE.search(name) and not DEVICE_RE.search(name)
+                                         and not REAL_PRODUCT_RE.search(name)))
+
+
+def is_home_fragrance(name):
+    # Candles/diffusers are kept (Tom Ford, Jo Malone… are real price
+    # comparisons), just in their own subcategory — user 2026-12-09.
+    return bool(HOME_FRAGRANCE_RE.search(name) and not re.search(r"\bhair", name, re.I))
+
+
+def reclassify_name_only(name, category, subcategory):
+    """Re-apply the name-based rules to an already-stored product, without
+    opening its page. → None (drop it) or (category, subcategory)."""
+    if is_unwanted(name):
+        return None
+    if is_home_fragrance(name):
+        return "Fragrance", "Home Fragrance"
+    return refine(name, category, subcategory)
+
+
 def classify_store(name, store_cats, section):
-    if NAIL_RE.search(name):
+    if is_unwanted(name):
         return None
-    if HOME_FRAGRANCE_RE.search(name) and not re.search(r"\bhair", name, re.I):
-        # Candles/diffusers are kept (Tom Ford, Jo Malone… are real price
-        # comparisons), just in their own subcategory — user 2026-12-09.
+    if is_home_fragrance(name):
         return "Fragrance", "Home Fragrance", None
-    if SMALL_ACCESSORY_RE.search(name) and not DEVICE_RE.search(name) and not REAL_PRODUCT_RE.search(name):
-        return None
     c = _classify_store_raw(name, store_cats, section)
     if not c:
         return None
@@ -594,7 +612,7 @@ UPSERT_SQL = """
     """
 
 
-def save_fast(full_rows, price_updates, delete_ids, existing_count):
+def save_fast(full_rows, price_updates, delete_ids, existing_count, cat_updates=()):
     import psycopg2
     import psycopg2.extras
     # Mass-delete guard: a broken listing crawl must never wipe the store.
@@ -622,6 +640,12 @@ def save_fast(full_rows, price_updates, delete_ids, existing_count):
             WHERE external_id = %(external_id)s
         """, price_updates, page_size=200)
         print(f"Обновлены цены/наличие: {len(price_updates)}")
+    if cat_updates:
+        psycopg2.extras.execute_batch(cur, """
+            UPDATE products SET category = %(category)s, subcategory = %(subcategory)s, updated_at = NOW()
+            WHERE external_id = %(external_id)s AND NOT COALESCE(category_override, false)
+        """, list(cat_updates), page_size=200)
+        print(f"Обновлены категории: {len(cat_updates)}")
     conn.commit()
     conn.close()
     if full_rows:
@@ -698,6 +722,21 @@ def main():
     if FULL:
         gone = set(existing) - fetched
 
+    # Rule changes reach already-stored products in the normal ~5-min run:
+    # name-based rules are re-applied from the DB copy, no page visits.
+    cat_updates = []
+    for eid, v in existing.items():
+        if eid in fetched or eid in gone:
+            continue
+        cat, sub, name = v[0], v[1], v[4] or ""
+        r = reclassify_name_only(name, cat, sub)
+        if r is None:
+            gone.add(eid)
+            stats["убрано по правилам (ногти, мелочь)"] += 1
+        elif r != (cat, sub):
+            cat_updates.append({"external_id": eid, "category": r[0], "subcategory": r[1]})
+    print(f"Перекатегоризировано по названию: {len(cat_updates)}")
+
     print(f"Итого: полных строк {len(full_rows)}, обновлений цен {len(price_updates)}, "
           f"к удалению {len(gone)}, за {int(time.time() - t0)}s")
     for k, v in stats.most_common():
@@ -715,7 +754,7 @@ def main():
     if LIMIT:
         print("LIMIT задан — тестовый прогон, в базу не пишем.")
         return
-    save_fast(full_rows, price_updates, gone, len(existing))
+    save_fast(full_rows, price_updates, gone, len(existing), cat_updates)
     print("Готово!")
 
 
