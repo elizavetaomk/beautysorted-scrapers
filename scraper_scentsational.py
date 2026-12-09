@@ -188,7 +188,7 @@ SET_RE = re.compile(r"\b(gift set|giftset|set\b|coffret|collection\b|duo\b|trio\
 MIST_RE = re.compile(r"\b(body mist|hair mist|body spray|fragrance mist|scented mist)\b", re.I)
 FRAGRANCE_RE = re.compile(
     r"\b(eau de parfum|eau de toilette|eau de cologne|edp|edt|parfum|perfume|cologne|extrait|"
-    r"fragrance|aftershave|after shave|attar|elixir|perfumes|fragrances)\b", re.I)
+    r"fragrance|aftershave|after shave|attar|elixir|perfumes|fragrances|eau fraiche|eau fraîche|fragrant water)\b", re.I)
 MEN_RE = re.compile(r"\b(men|mens|men's|man|homme|for him|uomo|hombre|masculin)\b", re.I)
 WOMEN_RE = re.compile(r"\b(women|womens|women's|woman|ladies|femme|for her|donna|mujer|feminin)\b", re.I)
 UNISEX_RE = re.compile(r"\bunisex\b", re.I)
@@ -326,7 +326,7 @@ DEVICE_RE = re.compile(r"\b(clipper|trimmer|dryer|straightener|styler|curling (?
 # Second pass for products the first pass left without a subcategory (or
 # filed in the store's wrong top category). Order matters: first match wins.
 REFINE_RULES = [
-    (r"\b(perfume mist|hair & body perfume|body mist|body spray|hair mist|body & hair mist|body and hair mist|fragrance mist|all over body spray|perfumed body mist)\b", "Fragrance", "Body Mists"),
+    (r"\b(bodyspray|perfumed spray|perfume mist|hair & body perfume|body mist|body spray|hair mist|body & hair mist|body and hair mist|fragrance mist|all over body spray|perfumed body mist)\b", "Fragrance", "Body Mists"),
     (r"\b(deodorant|deo\b|anti ?-?perspirant|roll[- ]on)", "Bath & Body", "Deodorants"),
     (r"\b(gradual tan|self[- ]?tan|tanning|tan mousse|tan remover|tanning mitt|bronzing drops|self tanning)", "Bath & Body", "Self Tan"),
     (r"\b(bath bombs?|bath fizzers?|shower gel|shower foam|shower whip|shower cream|shower oil|body wash|bath foam|bath oil|bath salts?|bath soak|soap|3 in 1 shower)", "Bath & Body", "Body Wash"),
@@ -352,11 +352,11 @@ REFINE_RULES = [
     (r"\b(eye cream|eye gel|eye patch|eye pad|eye contour|eye balm)", "Skincare", "Eye Care"),
     (r"\b(sleeping pack|sleeping mask|mask|masque|patch)", "Skincare", "Face Masks"),
     (r"\b(pad|pads|toner|tonic|essence|mist|spray|lotion|softener)", "Skincare", "Toners & Essences"),
+    (r"\b(lip balm|lip care|lip mask|lip oil)", "Skincare", "Lip Care"),
     (r"\b(face oil|facial oil|night oil|oil)\b", "Skincare", "Face Oils"),
     (r"\b(exfoliat|peel|scrub|aha|bha)", "Skincare", "Exfoliators"),
-    (r"\b(lip balm|lip care|lip mask|lip oil)", "Skincare", "Lip Care"),
     (r"\b(cleans|micellar|wash|foam|remover|polisher|precleanse|simply clean)", "Skincare", "Cleansers"),
-    (r"\b(spf|sun)", "Skincare", "SPF"),
+    (r"\b(spf|sunscreen|sun ?(cream|screen|lotion|block|care|protection|milk|spray))", "Skincare", "SPF"),
     (r"\b(cream|moistur|hydrat|gel|balm|emulsion|fluid|lotion|creme|crème|repair|restore|recovery|ointment|emollience|cocoon|nectar|jelly|lipid|moist|night|protect)", "Skincare", "Moisturisers"),
 ]
 REFINE_RULES = [(re.compile(rx, re.I), c, s) for rx, c, s in REFINE_RULES]
@@ -374,7 +374,7 @@ BODY_FALLBACK = [
     (re.compile(r"(massage|muscle|oil)", re.I), "Body Oils"),
     (re.compile(r"(cream|lotion|balm|gel|butter)", re.I), "Body Moisturisers"),
 ]
-HAIR_WORD_RE = re.compile(r"\b(shampoo|conditioner|condtioner|hair|hairspray|detangler|leave[- ]in|curl)", re.I)
+HAIR_WORD_RE = re.compile(r"\b(shampoo|conditioner|condtioner|hair|hairspray|detangler|leave[- ]in|curl|styling|heat protect)", re.I)
 
 
 def refine(name, category, subcategory):
@@ -430,6 +430,20 @@ def reclassify_name_only(name, category, subcategory):
     if is_home_fragrance(name):
         return "Fragrance", "Home Fragrance"
     return refine(name, category, subcategory)
+
+
+def guess_by_name(name):
+    """Last resort when neither the shop's category nor the first-pass rules
+    place a product (feeds with no usable category, e.g. MyBeauty.Boutique).
+    → (category, subcategory) or None."""
+    hairy = bool(HAIR_WORD_RE.search(name))
+    for rx, cat, sub in REFINE_RULES:
+        if cat is None or not rx.search(name):
+            continue
+        if (cat == "Haircare") != hairy and cat not in CROSS_CATS:
+            continue
+        return cat, sub
+    return None
 
 
 def classify_store(name, store_cats, section):
