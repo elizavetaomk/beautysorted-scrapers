@@ -113,9 +113,11 @@ jobs:
   shopify:
     if: ${{ github.event_name == 'schedule' || inputs.store == 'all' || inputs.store == 'shopify' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 45
     strategy:
       fail-fast: false
+      # One at a time: parallel upserts deadlocked on the brands trigger (2026-12-09).
+      max-parallel: 1
       matrix:
         shop: [escentual, allbeauty, hairbeautyshop, ltlshop, skincupid, lloyds, beautystore]
     steps:
