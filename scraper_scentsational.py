@@ -328,7 +328,7 @@ DEVICE_RE = re.compile(r"\b(clipper|trimmer|dryer|straightener|styler|curling (?
 REFINE_RULES = [
     (r"\b(perfume mist|hair & body perfume|body mist|body spray|hair mist|body & hair mist|body and hair mist|fragrance mist|all over body spray|perfumed body mist)\b", "Fragrance", "Body Mists"),
     (r"\b(deodorant|deo\b|anti ?-?perspirant|roll[- ]on)", "Bath & Body", "Deodorants"),
-    (r"\b(self[- ]?tan|tanning|tan mousse|tan remover|tanning mitt|bronzing drops|self tanning)", "Bath & Body", "Self Tan"),
+    (r"\b(gradual tan|self[- ]?tan|tanning|tan mousse|tan remover|tanning mitt|bronzing drops|self tanning)", "Bath & Body", "Self Tan"),
     (r"\b(bath bombs?|bath fizzers?|shower gel|shower foam|shower whip|shower cream|shower oil|body wash|bath foam|bath oil|bath salts?|bath soak|soap|3 in 1 shower)", "Bath & Body", "Body Wash"),
     (r"\b(hand cream|hand wash|hand sanitiser|handrub|hand balm|foot cream|foot treatment|pedicure)", "Bath & Body", "Hand & Foot Care"),
     (r"\b(body cream|body lotion|body butter|body milk|bum bum|body moisturi[sz]er|body souffl|body balm|body gel)", "Bath & Body", "Body Moisturisers"),
@@ -342,20 +342,22 @@ REFINE_RULES = [
     (r"\b(hair colou?r|colorsmetique|permanent|semi[- ]permanent|developer|welloxon|oxidant|peroxide|colou?r filters|cromatone|voil[aà]|bleach|lightener|root touch|hair dye|toner\b.*hair|precision blend|colour set|color set|cromatics|headpaint|direct colou?r|touch up|colou?r)", "Haircare", "Hair Colour"),
     (r"(clipper|trimmer|dryer|straightener|straigtener|styler|curling|hot brush|blade|paddle|brush|scissors|cutting guides)", "Haircare", "Hair Tools"),
     (r"\b(shampoo)", "Haircare", "Shampoo"),
-    (r"\b(conditioner|conditoner|detangl)", "Haircare", "Conditioner"),
+    (r"\b(conditioner|conditoner|condtioner|detangl)", "Haircare", "Conditioner"),
     (r"\b(mask|treatment|oil|serum|repair|scalp|dermabrasion|elixir|leave[- ]in|balm|curlixir|masque|bond|plex|filler|enhancer|amino|detox|protein|protector)", "Haircare", "Treatments & Masks"),
     (r"\b(fibre|fiber|foam|mousse|root lifter|lifter|curl|setting lotion|brilliantine|crafter|texture|spray|wax|gel|clay|paste|pomade|cream|putty|hold|volum|hairspray|gum|mud|mist|lotion|creme)", "Haircare", "Styling"),
     (r"\b(gift set|set|kit|pieces|bundle|duo|trio|collection|travel)", None, "Gift Sets"),
-    (r"\b(ampoule|concentrate|booster|serum|drops|complex|corrector|treatment|matrix|aquagel)", "Skincare", "Serums"),
+    (r"\b(eye)\b", "Skincare", "Eye Care"),
+    (r"(foliant)", "Skincare", "Exfoliators"),
+    (r"\b(ampoule|concentrate|booster|serum|drops|complex|corrector|treatment|matrix|aquagel|retinol|retinal|retinoate|peptides?|vitamin c|niacinamide|glycolic|c-tetra|ferulic|hyaluronic|b5|activator|intensifier|catalyst|interrupter|resveratrol|p-tiox|bakuchiol|pdrn)", "Skincare", "Serums"),
     (r"\b(eye cream|eye gel|eye patch|eye pad|eye contour|eye balm)", "Skincare", "Eye Care"),
     (r"\b(sleeping pack|sleeping mask|mask|masque|patch)", "Skincare", "Face Masks"),
     (r"\b(pad|pads|toner|tonic|essence|mist|spray|lotion|softener)", "Skincare", "Toners & Essences"),
     (r"\b(face oil|facial oil|night oil|oil)\b", "Skincare", "Face Oils"),
     (r"\b(exfoliat|peel|scrub|aha|bha)", "Skincare", "Exfoliators"),
     (r"\b(lip balm|lip care|lip mask|lip oil)", "Skincare", "Lip Care"),
-    (r"\b(cleans|micellar|wash|foam|remover|polisher)", "Skincare", "Cleansers"),
+    (r"\b(cleans|micellar|wash|foam|remover|polisher|precleanse|simply clean)", "Skincare", "Cleansers"),
     (r"\b(spf|sun)", "Skincare", "SPF"),
-    (r"\b(cream|moistur|hydrat|gel|balm|emulsion|fluid|lotion|creme|crème)", "Skincare", "Moisturisers"),
+    (r"\b(cream|moistur|hydrat|gel|balm|emulsion|fluid|lotion|creme|crème|repair|restore|recovery|ointment|emollience|cocoon|nectar|jelly|lipid|moist|night|protect)", "Skincare", "Moisturisers"),
 ]
 REFINE_RULES = [(re.compile(rx, re.I), c, s) for rx, c, s in REFINE_RULES]
 # Which categories a store-filed product may be moved into by REFINE_RULES.
@@ -364,6 +366,15 @@ REFINE_RULES = [(re.compile(rx, re.I), c, s) for rx, c, s in REFINE_RULES]
 # products out of any category (PC files shower gels and deodorants under
 # Skincare).
 CROSS_CATS = {"Bath & Body", "Fragrance"}
+
+
+BODY_FALLBACK = [
+    (re.compile(r"(exfoliat|salt glow|scrub|polish)", re.I), "Body Scrubs"),
+    (re.compile(r"(soak|bath|cleansing)", re.I), "Body Wash"),
+    (re.compile(r"(massage|muscle|oil)", re.I), "Body Oils"),
+    (re.compile(r"(cream|lotion|balm|gel|butter)", re.I), "Body Moisturisers"),
+]
+HAIR_WORD_RE = re.compile(r"\b(shampoo|conditioner|condtioner|hair|hairspray|detangler|leave[- ]in|curl)", re.I)
 
 
 def refine(name, category, subcategory):
@@ -378,19 +389,30 @@ def refine(name, category, subcategory):
             if category in ("Skincare", "Fragrance", "Haircare", "Makeup", "Bath & Body"):
                 return category, sub
             continue
-        if cat == category or cat in CROSS_CATS or (cat == "Makeup" and category == "Skincare"):
+        if cat == "Haircare" and category != "Haircare" and not HAIR_WORD_RE.search(name):
+            continue
+        if cat == category or cat in CROSS_CATS or cat == "Haircare" or (cat == "Makeup" and category == "Skincare"):
             return cat, sub
+    if category == "Bath & Body":           # body-care fallbacks by product form
+        for rx, sub in BODY_FALLBACK:
+            if rx.search(name):
+                return category, sub
     return category, subcategory
 
 
 # Nail polish & nail bits: cheap, nobody price-compares them — dropped
 # entirely (user decision 2026-12-09), like SMALL_ACCESSORY_RE above.
-NAIL_RE = re.compile(r"\b(nail|nails|manicure|pedicure kit|cuticle|top coat|base coat|gel polish|varnish|vernis|nail enamel)\b", re.I)
+NAIL_RE = re.compile(r"\b(nail|nails|manicure|pedicure kit|cuticle|top coat|base coat|gel polish|varnish|vernis|nail enamel|vinylux|shellac|mani in a box|pedi in a box)\b", re.I)
+
+
+HAND_NAIL_CREAM_RE = re.compile(r"\bhand (and|&) nail|nail (and|&) cuticle oil|nail cream", re.I)
 
 
 def is_unwanted(name):
     """Name-only drop rules (nails, cheap hair/nail bits)."""
-    return bool(NAIL_RE.search(name) or (SMALL_ACCESSORY_RE.search(name) and not DEVICE_RE.search(name)
+    if NAIL_RE.search(name) and not HAND_NAIL_CREAM_RE.search(name):
+        return True
+    return bool( (SMALL_ACCESSORY_RE.search(name) and not DEVICE_RE.search(name)
                                          and not REAL_PRODUCT_RE.search(name)))
 
 
