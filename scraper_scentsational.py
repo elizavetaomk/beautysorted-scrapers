@@ -383,7 +383,14 @@ def refine(name, category, subcategory):
     return category, subcategory
 
 
+# Nail polish & nail bits: cheap, nobody price-compares them — dropped
+# entirely (user decision 2026-12-09), like SMALL_ACCESSORY_RE above.
+NAIL_RE = re.compile(r"\b(nail|nails|manicure|pedicure kit|cuticle|top coat|base coat|gel polish|varnish|vernis|nail enamel)\b", re.I)
+
+
 def classify_store(name, store_cats, section):
+    if NAIL_RE.search(name):
+        return None
     if HOME_FRAGRANCE_RE.search(name) and not re.search(r"\bhair", name, re.I):
         # Candles/diffusers are kept (Tom Ford, Jo Malone… are real price
         # comparisons), just in their own subcategory — user 2026-12-09.
