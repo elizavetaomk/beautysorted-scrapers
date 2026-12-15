@@ -145,6 +145,11 @@ jobs:
         with:
           python-version: '3.11'
       - run: pip install psycopg2-binary
+      # Drop low-value rows (cheap consumables, hair dye, no-name perfume)
+      # that any store just re-inserted — before matching. 2026-12-15.
+      - env:
+          DB_URL: ${{ secrets.DB_URL }}
+        run: python cleanup_low_value.py
       - env:
           DB_URL: ${{ secrets.DB_URL }}
         run: python match_products.py
