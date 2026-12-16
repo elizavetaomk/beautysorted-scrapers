@@ -307,7 +307,10 @@ def save(products):
     if existing > 20 and len(ids) < existing * 0.5:
         print(f"⚠️  Получили {len(ids)} при {existing} в базе — меньше половины, ничего не пишем.")
         sys.exit(1)
-    cur.execute("DELETE FROM products WHERE source_store = %s AND external_id != ALL(%s)", (SOURCE_STORE, ids))
+    # NOT IN (unnest) is hashed — "!= ALL(array)" compared every row with every
+    # id (~100M comparisons for 11k ids) and hit the statement timeout.
+    cur.execute("DELETE FROM products WHERE source_store = %s "
+                "AND external_id NOT IN (SELECT unnest(%s::text[]))", (SOURCE_STORE, ids))
     print(f"Удалено устаревших: {cur.rowcount}")
     psycopg2.extras.execute_batch(cur, UPSERT_SQL, rows, page_size=200)
     conn.commit()
