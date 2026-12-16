@@ -100,7 +100,7 @@ def build_row(r, store, prefix, site, cats, today, stats, skip_re=None):
     }
 
 
-def run(store, prefix, feed_id, site, store_cats, skip_re=None):
+def run(store, prefix, feed_id, site, store_cats, skip_re=None, row_fix=None):
     print("=" * 50)
     print(f"{store.upper()} (Awin feed {feed_id})")
     print("=" * 50)
@@ -110,6 +110,10 @@ def run(store, prefix, feed_id, site, store_cats, skip_re=None):
     stats, today = Counter(), datetime.now(timezone.utc).strftime("%Y-%m-%d")
     seen, rows = set(), []
     for r in raw:
+        # row_fix(r) may correct a feed row in place (e.g. live prices) or
+        # return False to drop it.
+        if row_fix and row_fix(r, stats) is False:
+            continue
         cats = store_cats(r)
         if cats is None:
             stats["не косметика (категория магазина)"] += 1
