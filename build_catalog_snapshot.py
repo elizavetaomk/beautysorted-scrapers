@@ -20,10 +20,14 @@ import urllib.request
 
 SUPABASE_URL = "https://whneoiuyzszeiomioazq.supabase.co"
 BUCKET, OBJECT = "site-data", "catalog-data.json"
+# 2026-12-16 slimmed: the BabySorted-only fields (is_isofix … age_min_months)
+# and the eco_* fields are NULL on every beauty product, and NULL values are
+# stripped per row (json_strip_nulls) — the site's checks treat a missing key
+# like null (`!= null`, `=== true`). 33 MB → ~20 MB. Add a field back here if
+# beauty data ever fills it.
 COLUMNS = ("external_id,name,brand,source_store,image_url,image_hover_url,category,subcategory,"
            "product_type,price_current,price_original,availability,in_stock,last_seen_at,discount_type,"
-           "product_group_key,is_isofix,is_isize,is_from_birth,is_one_hand_fold,is_travel_system,"
-           "is_cabin_approved,age_min_months,market,currency,eco_attributes,eco_score,eco_score_basis")
+           "product_group_key,market,currency")
 HIDDEN_CATEGORIES = ("Pushchair Accessories", "High Chair Accessories", "Outdoor & Active Accessories")
 HIDDEN_SUBCATEGORIES = ("Car Seats|Accessories", "Play & Development|LEGO Displays")
 MIN_ROWS, MIN_SHARE = 50, 0.6
@@ -36,7 +40,7 @@ def build():
     cur.execute("SET statement_timeout = '300s'")
     # json_agg serialises exactly like PostgREST (same Postgres JSON output).
     cur.execute(f"""
-        SELECT coalesce(json_agg(t ORDER BY t.last_seen_at DESC NULLS LAST, t.external_id), '[]')::text
+        SELECT coalesce(json_agg(json_strip_nulls(row_to_json(t)) ORDER BY t.last_seen_at DESC NULLS LAST, t.external_id), '[]')::text
         FROM (SELECT {COLUMNS} FROM products
               WHERE (category IS NULL OR category <> ALL(%s))
                 AND (category || '|' || coalesce(subcategory, '')) <> ALL(%s)) t
