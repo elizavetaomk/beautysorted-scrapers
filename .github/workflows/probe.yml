@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       shop:
-        description: 'scraper_shopify_shops.py key, or "all" for the products.json probe'
+        description: 'scraper_shopify_shops.py key, "all" for the products.json probe, "market" for the US-vs-GB market probe'
         default: all
 jobs:
   probe:
@@ -17,7 +17,9 @@ jobs:
       - run: pip install requests psycopg2-binary
       - if: ${{ inputs.shop == 'all' }}
         run: python probe_shopify.py
-      - if: ${{ inputs.shop != 'all' }}
+      - if: ${{ inputs.shop == 'market' }}
+        run: python probe_market.py
+      - if: ${{ inputs.shop != 'all' && inputs.shop != 'market' }}
         env:
           MAX_PAGES: '3'
         run: python scraper_shopify_shops.py ${{ inputs.shop }}
