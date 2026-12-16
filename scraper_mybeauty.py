@@ -41,6 +41,8 @@ def live_prices():
     live = {}
     for p in products:
         for v in p.get("variants") or []:
+            if v.get("price_currency") and v["price_currency"] != "GBP":
+                continue
             live[str(v["id"])] = (v.get("price"), v.get("compare_at_price") or "", v.get("available", True))
     print(f"Живые цены: {len(live)} вариантов")
     return live

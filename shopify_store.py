@@ -108,6 +108,10 @@ def to_rows(p, base):
     for v in variants:
         if not v.get("available", True):
             continue
+        # Never store another market's prices as £ (GitHub runners are in the US).
+        if v.get("price_currency") and v["price_currency"] != "GBP":
+            DROPPED["цена не в GBP"].append(title)
+            continue
         vt = (v.get("title") or "").strip()
         name = title
         if vt and vt.lower() not in ("default title", "default") and vt.lower() not in title.lower():
