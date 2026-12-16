@@ -153,3 +153,10 @@ jobs:
       - env:
           DB_URL: ${{ secrets.DB_URL }}
         run: python match_products.py
+      # Catalogue snapshot (site-data/catalog-data.json) — last, once the data
+      # is final. Moved here from the Netlify scheduled function (30 s limit
+      # too short past ~40k products), 2026-12-16.
+      - env:
+          DB_URL: ${{ secrets.DB_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: python build_catalog_snapshot.py
