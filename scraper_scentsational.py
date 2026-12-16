@@ -328,7 +328,7 @@ DEVICE_RE = re.compile(r"\b(clipper|trimmer|dryer|straightener|styler|curling (?
 REFINE_RULES = [
     (r"\b(led (?:mask|panel|device|light)|light therapy|microcurrent|toning device|facial device|ipl|hair removal device|cleansing device|gua sha device)", "Tools & Devices", None),
     (r"\b(bodyspray|perfumed spray|perfume mist|hair & body perfume|body mist|body spray|hair mist|body & hair mist|body and hair mist|fragrance mist|all over body spray|perfumed body mist)\b", "Fragrance", "Body Mists"),
-    (r"\b(deodorant|deo\b|anti ?-?perspirant|roll[- ]on)", "Bath & Body", "Deodorants"),
+    (r"\b(deodorant|deo\b|anti ?-?perspirant)", "Bath & Body", "Deodorants"),  # not bare "roll-on": SPF, eye, massager roll-ons (2026-12-16)
     (r"\b(gradual tan|self[- ]?tan|tanning|tan mousse|tan remover|tanning mitt|bronzing drops|self tanning)", "Bath & Body", "Self Tan"),
     (r"\b(bath bombs?|bath fizzers?|shower gel|shower foam|shower whip|shower cream|shower oil|body wash|bath foam|bath oil|bath salts?|bath soak|soap|3 in 1 shower)", "Bath & Body", "Body Wash"),
     (r"\b(hand cream|hand wash|hand sanitiser|handrub|hand balm|foot cream|foot treatment|pedicure)", "Bath & Body", "Hand & Foot Care"),

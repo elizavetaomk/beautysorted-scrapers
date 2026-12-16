@@ -40,7 +40,7 @@ NON_BEAUTY_RE = re.compile(r"\b(toothbrush|tooth ?paste|brush heads?|oral-b|dent
                            r"gummies|plasters?|thermometer|incontinence|nappies|baby (?:wipes|food|milk)|razor blades?|"
                            r"blood pressure|hearing|contact lens|first aid|painkiller|paracetamol|ibuprofen|"
                            r"creatine|protein powder|snack|weight management|digestive health|nicotine|essential aids|"
-                           r"formula milk|breast pump|tincture)\b", re.I)
+                           r"formula milk|breast pump|tincture|insect repellent|repellent|mosquito|pain relief|anhydrol)\b", re.I)
 
 
 def fetch_all(base):
