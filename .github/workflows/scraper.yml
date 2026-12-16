@@ -10,6 +10,10 @@ on:
         type: choice
         options: [all, scentsational, ayurveda, perfumeclick, purebeauty, mybeauty, opulensi, shopify, match]
         default: all
+      allow_shrink:
+        description: 'Let this run delete >30% of a store (only after checking the products are really gone)'
+        type: boolean
+        default: false
       full:
         description: 'Scentsational: full re-scan of every product page (~80 min) — only after classifier changes'
         type: boolean
@@ -89,6 +93,7 @@ jobs:
           python-version: '3.11'
       - run: pip install requests psycopg2-binary
       - env:
+          ALLOW_SHRINK: ${{ inputs.allow_shrink && '1' || '' }}
           DB_URL: ${{ secrets.DB_URL }}
           AWIN_FEED_KEY: ${{ secrets.AWIN_FEED_KEY }}
         run: python scraper_mybeauty.py

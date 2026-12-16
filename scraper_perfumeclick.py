@@ -137,7 +137,9 @@ def save(rows):
     cur.execute("SELECT count(*) FROM products WHERE source_store = %s", (SOURCE_STORE,))
     existing = cur.fetchone()[0]
     # Mass-delete guard: a truncated/broken feed must never wipe the store.
-    if existing > 200 and len(ids) < existing * 0.7:
+    # ALLOW_SHRINK=1 (workflow_dispatch input, one run only) lets a store that
+    # really did lose stock through — after checking it by hand.
+    if existing > 200 and len(ids) < existing * 0.7 and not os.environ.get("ALLOW_SHRINK"):
         print(f"⚠️  В фиде {len(ids)} при {existing} в базе — подозрительно мало, ничего не пишем.")
         sys.exit(1)
     cur.execute("DELETE FROM products WHERE source_store = %s AND external_id != ALL(%s)", (SOURCE_STORE, ids))
