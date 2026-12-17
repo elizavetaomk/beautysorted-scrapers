@@ -95,8 +95,12 @@ def process(r, stats, today):
         subcategory = gender(r.get("keywords", ""))
     rrp = sc.money(r.get("rrp_price")) or sc.money(r.get("product_price_old"))
     price_original = f"£{rrp:.2f}" if rrp and rrp > price + 0.009 else None
-    img = r.get("large_image") or r.get("merchant_image_url") or None
-    alt = r.get("alternate_image") or None
+    # Feed's "large_image" is the 89x130 "_ml" thumb; the shop's own CDN has
+    # the same photo at 376x550 as "_xxl_1" (checked on 40 random products,
+    # all present — 2026-12-16).
+    big = lambda u: re.sub(r"_ml\.jpg$", "_xxl_1.jpg", u) if u else u
+    img = big(r.get("large_image") or r.get("merchant_image_url") or None)
+    alt = big(r.get("alternate_image") or None)
     size = sc.SIZE_RE.search(name)
     ean = (r.get("ean") or r.get("product_GTIN") or "").strip()
     ean = ean if re.fullmatch(r"\d{8,14}", ean) and set(ean) != {"0"} else ""
