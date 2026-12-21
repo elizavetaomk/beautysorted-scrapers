@@ -67,11 +67,47 @@ def fold(s):
     return s
 
 
-def norm_brand(b):
+def _norm_brand_raw(b):
     b = fold(b)
     b = re.sub(r"[^a-z0-9 ]", " ", b)
+    b = re.sub(r"\band\b", " ", b)  # "Dolce & Gabbana" = "Dolce Gabbana"
     b = BRAND_SUFFIX_RE.sub(" ", b)
     return re.sub(r"\s+", "", b)
+
+
+# Shops spell some houses differently ("YSL" vs "Yves Saint Laurent"). Each
+# group = one house; its spellings map to one brand key, and every spelling's
+# words are stripped from the name so the rest of the name lines up. Only
+# add true synonyms — sub-lines with their own products (Emporio Armani,
+# HUGO vs BOSS, L'Oréal Professionnel) stay separate. 2026-12-21.
+BRAND_ALIAS_GROUPS = [
+    ["Yves Saint Laurent", "YSL"],
+    ["Dolce & Gabbana", "Dolce", "D&G"],
+    ["Kilian", "By Kilian"],
+    ["Viktor & Rolf", "Viktor"],
+    ["Victorinox Swiss Army", "Swiss Army", "Victorinox"],
+    ["Giorgio Armani", "Armani"],
+    ["Mugler", "Thierry Mugler"],
+    ["Tiffany & Co", "Tiffany"],
+    ["Roger & Gallet"],
+    ["Aigner", "Etienne Aigner"],
+    ["Calvin Klein", "CK"],
+    ["Jean Paul Gaultier", "JPG"],
+    ["Rabanne", "Paco Rabanne"],
+    ["Wella Professionals", "Wella"],
+]
+BRAND_CANON, BRAND_WORDS = {}, {}
+for _grp in BRAND_ALIAS_GROUPS:
+    _canon = _norm_brand_raw(_grp[0])
+    _words = {w for g in _grp for w in re.findall(r"[a-z0-9]+", fold(g)) if w != "and"}
+    for _g in _grp:
+        BRAND_CANON[_norm_brand_raw(_g)] = _canon
+    BRAND_WORDS[_canon] = _words
+
+
+def norm_brand(b):
+    b = _norm_brand_raw(b)
+    return BRAND_CANON.get(b, b)
 
 
 def norm_ean(e):
@@ -109,9 +145,9 @@ def name_key(brand, name, subtitle, category):
     # drop the brand (and "by <brand>") wherever it appears in the name
     nb = fold(brand)
     n = n.replace(nb, " ")
-    for part in re.findall(r"[a-z0-9]+", nb):
-        if len(part) > 2:
-            n = re.sub(rf"\b{re.escape(part)}\b", " ", n)
+    parts = {p for p in re.findall(r"[a-z0-9]+", nb) if len(p) > 2} | BRAND_WORDS.get(b, set())
+    for part in parts:
+        n = re.sub(rf"\b{re.escape(part)}\b", " ", n)
     n = SIZE_RE.sub(" ", n)
     for _, rx in CONC_RES:
         n = rx.sub(" ", n)
