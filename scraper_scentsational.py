@@ -512,6 +512,8 @@ def clean_text(s):
     s = re.sub(r"<(?:\"[^\"]*\"|'[^']*'|[^'\">])*>", "", s)
     s = re.sub(r"</?(?:[a-zA-Z][^<]*)?$", "", s)   # tag cut off by a length limit
     s = re.sub(r"&[#a-zA-Z0-9]*$", "", s)      # half an entity at the very end
+    # LloydsPharmacy wraps bullet lists in ##features## … ##end-features## (2026-12-23)
+    s = re.sub(r"##[a-z-]+##", "", s, flags=re.I)
     s = re.sub(r"[ \t]+", " ", s)
     s = re.sub(r"\n\s*\n+", "\n\n", s)
     return s.strip()
