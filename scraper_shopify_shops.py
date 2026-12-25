@@ -7,6 +7,7 @@ none exposes barcodes → cross-store matching is by brand+name+size.
 When a programme approves us, switch that store to its Awin feed
 (awin_feed.py) and add it to site/awin-merchants.js.
 """
+import re
 import sys
 
 import shopify_store
@@ -20,9 +21,20 @@ STORES = {
     "skincupid":      ("Skin Cupid",         "skincupid",  "https://www.skincupid.co.uk",   131331, None),
     "lloyds":         ("LloydsPharmacy",     "lloyds",     "https://lloydspharmacy.com",    119417, None),
     "beautystore":    ("The Beauty Store",   "beautystore","https://www.thebeautystore.com",116255, None),
+    # Trade salon supplier (~13.5k products: furniture, wax, gel polish, pro
+    # colour). Only its haircare overlaps our catalogue → keep Haircare only.
+    # Not in the nightly matrix until a probe run looks right. 2026-12-25.
+    "salonsdirect":   ("Salons Direct",      "salonsdirect","https://www.salonsdirect.com", 20418, "Haircare"),
 }
+ONLY_CATS = {"salonsdirect": {"Haircare"}}
+# Salon kit that a "Haircare" hint would otherwise let through.
+SKIP_RE = {"salonsdirect": re.compile(r"\b(chair|stool|trolley|basin|wash unit|backwash|couch|bed|mirror|station|"
+                                      r"cape|gown|towel|apron|foil|bowl|tint brush|developer|peroxide|bleach|"
+                                      r"lightener|clipper|trimmer|shaver|neck strip|wax|spatula|gloves?|"
+                                      r"mannequin|training head|x \d+|pack of \d+|\d+ ?x ?\d+ ?ml)\b", re.I)}
 
 if __name__ == "__main__":
     key = sys.argv[1]
     store, prefix, base, _awin, hint = STORES[key]
-    shopify_store.run(store=store, prefix=prefix, base=base, default_cats=[hint] if hint else None)
+    shopify_store.run(store=store, prefix=prefix, base=base, default_cats=[hint] if hint else None,
+                      skip_re=SKIP_RE.get(key), only_cats=ONLY_CATS.get(key))

@@ -143,7 +143,7 @@ def to_rows(p, base):
 DROPPED = defaultdict(list)
 
 
-def run(store, prefix, base, skip_re=None, brand_fix=None, default_cats=None):
+def run(store, prefix, base, skip_re=None, brand_fix=None, default_cats=None, only_cats=None):
     print("=" * 50)
     print(f"{store.upper()} (Shopify {base})")
     print("=" * 50)
@@ -163,6 +163,10 @@ def run(store, prefix, base, skip_re=None, brand_fix=None, default_cats=None):
             row = awin_feed.build_row(r, store, prefix, base + "/", cats, today, stats, skip_re)
             if not row:
                 DROPPED["правила (ногти, мелочь, не косметика)"].append(r["product_name"])
+            if row and only_cats and row["category"] not in only_cats:
+                DROPPED[f"вне категорий {sorted(only_cats)}"].append(r["product_name"])
+                stats[f"вне категорий {sorted(only_cats)}"] += 1
+                continue
             if not row or row["external_id"] in seen:
                 continue
             seen.add(row["external_id"])

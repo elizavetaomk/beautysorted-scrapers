@@ -6,9 +6,7 @@ import requests
 
 UA = {"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
                     "(KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36", "Accept": "application/json"}
-SHOPS = sys.argv[1:] or ["https://www.escentual.com", "https://www.allbeauty.com", "https://hairbeautyshop.co.uk",
-                         "https://theltlshop.com", "https://www.skincupid.co.uk", "https://lloydspharmacy.com",
-                         "https://www.thebeautystore.com"]
+SHOPS = sys.argv[1:] or ["https://www.salonsdirect.com", "https://www.skinseoul.co.uk"]  # candidates 2026-12-25
 for shop in SHOPS:
     try:
         r = requests.get(f"{shop}/products.json?limit=250", headers=UA, timeout=40)
