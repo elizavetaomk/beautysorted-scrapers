@@ -22,16 +22,20 @@ STORES = {
     "lloyds":         ("LloydsPharmacy",     "lloyds",     "https://lloydspharmacy.com",    119417, None),
     "beautystore":    ("The Beauty Store",   "beautystore","https://www.thebeautystore.com",116255, None),
     # Trade salon supplier (~13.5k products: furniture, wax, gel polish, pro
-    # colour). Only its haircare overlaps our catalogue → keep Haircare only.
+    # colour). Only its haircare overlaps our catalogue → keep rows that classify
+# as Haircare WITH a subcategory on their own (no category hint: a hint pulled
+# foot scrubs, derma rollers and nail gel into Haircare in the probe).
     # Not in the nightly matrix until a probe run looks right. 2026-12-25.
-    "salonsdirect":   ("Salons Direct",      "salonsdirect","https://www.salonsdirect.com", 20418, "Haircare"),
+    "salonsdirect":   ("Salons Direct",      "salonsdirect","https://www.salonsdirect.com", 20418, None),
 }
 ONLY_CATS = {"salonsdirect": {"Haircare"}}
 # Salon kit that a "Haircare" hint would otherwise let through.
 SKIP_RE = {"salonsdirect": re.compile(r"\b(chair|stool|trolley|basin|wash unit|backwash|couch|bed|mirror|station|"
                                       r"cape|gown|towel|apron|foil|bowl|tint brush|developer|peroxide|bleach|"
                                       r"lightener|clipper|trimmer|shaver|neck strip|wax|spatula|gloves?|"
-                                      r"mannequin|training head|x \d+|pack of \d+|\d+ ?x ?\d+ ?ml)\b", re.I)}
+                                      r"mannequin|training head|x \d+|pack of \d+|\d+ ?x ?\d+ ?ml|nsi|nails?|"
+                                      r"gel polish|builder gel|brush on|acrylic|cuticle|pedicure|manicure|"
+                                      r"shade chart|applicator bottle|pliers|scales)\b", re.I)}
 
 if __name__ == "__main__":
     key = sys.argv[1]

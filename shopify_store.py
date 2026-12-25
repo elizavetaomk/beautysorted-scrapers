@@ -163,7 +163,7 @@ def run(store, prefix, base, skip_re=None, brand_fix=None, default_cats=None, on
             row = awin_feed.build_row(r, store, prefix, base + "/", cats, today, stats, skip_re)
             if not row:
                 DROPPED["правила (ногти, мелочь, не косметика)"].append(r["product_name"])
-            if row and only_cats and row["category"] not in only_cats:
+            if row and only_cats and (row["category"] not in only_cats or not row["subcategory"]):
                 DROPPED[f"вне категорий {sorted(only_cats)}"].append(r["product_name"])
                 stats[f"вне категорий {sorted(only_cats)}"] += 1
                 continue
