@@ -54,6 +54,17 @@ NOISE = {
     "eau", "parfum", "toilette", "cologne", "edp", "edt", "edc", "s", "l", "m", "ml", "g",
     "a", "in", "x", "pack", "bottle", "uk",
 }
+# UK/US spellings and shop-specific filler ("- Korean Skincare", "Fragranced
+# Candle", "Purito Skincare …") → same token. "fl"/"oz" and bare decimals are
+# leftovers of "200ml / 6.7 fl.oz." and cut-off names. 2026-12-25.
+SPELLING = {
+    "moisturizer": "moisturiser", "moisturizers": "moisturisers", "moisturizing": "moisturising",
+    "color": "colour", "colors": "colours", "volumizing": "volumising", "volumizer": "volumiser",
+    "fragranced": "", "korean": "", "skincare": "", "fl": "", "oz": "",
+}
+FLOZ_LEFTOVER_RE = re.compile(r"0|\d\.\d+")
+SELF_NAMED_GENERIC = {"spray", "sprays", "vapo", "vaporisateur", "natural", "for", "pour", "the", "by",
+                      "of", "de", "and", "ml", "edition", "new"}
 SET_RE = re.compile(r"\b(gift set|giftset|set|coffret|collection|kit|duo|trio|pieces?|pcs)\b|\+", re.I)
 TESTER_RE = re.compile(r"\b(tester|unboxed|damaged box|refill)\b", re.I)
 BRAND_SUFFIX_RE = re.compile(r"\b(perfumes?|parfums?|paris|london|cosmetics|beauty|professional|"
@@ -152,10 +163,31 @@ def name_key(brand, name, subtitle, category):
     for _, rx in CONC_RES:
         n = rx.sub(" ", n)
     n = re.sub(r"\(.*?\)", lambda m: m.group(0) if re.search(r"[a-z]{3}", m.group(0)) else " ", n)
-    toks = [t for t in re.findall(r"[a-z0-9]+", n) if t not in NOISE]
+    toks = [SPELLING.get(t, t) for t in re.findall(r"[a-z0-9]+", n) if t not in NOISE]
+    toks = [t for t in toks if t and not FLOZ_LEFTOVER_RE.fullmatch(t)]
     if not toks:
-        return None
+        return self_named_key(brand, b, name, size, conc, is_set, parts)
     return f"n:{b}|{' '.join(sorted(set(toks)))}|{size}|{conc or '-'}|{'set' if is_set else ''}"
+
+
+def self_named_key(brand, b, name, size, conc, is_set, brand_parts):
+    """A product named after its house ("Tommy Hilfiger Tommy EDT", "Ralph Lauren
+    Ralph", "Eau de Givenchy"): stripping the brand leaves no name at all. Only
+    when the brand word appears a second time in the name; every other word is
+    kept here (gender, "le", "l'eau" …), so "Nina" ≠ "Nina Le Parfum" and
+    "Hugo" ≠ "Hugo Man". 2026-12-25."""
+    if is_set:
+        return None
+    n = fold(name)
+    words = re.findall(r"[a-z0-9]+", SIZE_RE.sub(" ", n))
+    bw = set(re.findall(r"[a-z0-9]+", fold(brand))) | brand_parts
+    if sum(w in bw for w in words) <= len(set(re.findall(r"[a-z0-9]+", fold(brand)))):
+        return None
+    n = SIZE_RE.sub(" ", n)
+    for _, rx in CONC_RES:
+        n = rx.sub(" ", n)
+    rest = sorted({w for w in re.findall(r"[a-z0-9]+", n) if w not in bw and w not in SELF_NAMED_GENERIC})
+    return f"n:{b}|=self {' '.join(rest)}|{size}|{conc or '-'}|"
 
 
 MEN_RE = re.compile(r"\b(men|mens|man|homme|him|uomo|hombre|masculin)\b", re.I)
