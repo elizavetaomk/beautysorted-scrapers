@@ -121,6 +121,33 @@ def norm_brand(b):
     return BRAND_CANON.get(b, b)
 
 
+# One display spelling per house for true synonyms the site's own
+# normalization (brand_key: case, accents, &/and) can't merge — otherwise
+# the brand filter and brand pages show "Paco Rabanne" and "Rabanne" as two
+# brands. Keys are products.brand_key values. Runs nightly after every
+# scraper (they write their shop's spelling back each night). 2026-12-27.
+DISPLAY_BRAND = {
+    "Paco Rabanne": ["pacorabanne", "rabanne"],
+    "Mugler": ["mugler", "thierrymugler"],
+    "Bvlgari": ["bvlgari", "bulgari"],
+    "Giorgio Armani": ["giorgioarmani", "armani"],
+    "MAC": ["mac", "maccosmetics"],
+    "Benefit": ["benefit", "benefitcosmetics"],
+    "Dolce & Gabbana": ["dolceandgabbana", "dolcegabbana", "dolce", "dandg", "dg"],
+}
+
+
+def canonicalize_brands(cur):
+    total = 0
+    for canon, keys in DISPLAY_BRAND.items():
+        cur.execute("UPDATE products SET brand = %s WHERE brand_key = ANY(%s) AND brand IS DISTINCT FROM %s",
+                    (canon, keys, canon))
+        if cur.rowcount:
+            print(f"  бренд → {canon}: {cur.rowcount}")
+        total += cur.rowcount
+    print(f"Бренды-синонимы приведены к одному написанию: {total}")
+
+
 def norm_ean(e):
     e = re.sub(r"\D", "", e or "")
     e = e.lstrip("0")
@@ -273,6 +300,17 @@ def build_groups(rows):
         groups[dsu.find(r["id"])].append(r)
     out, conflicts = {}, 0
     for members in groups.values():
+        # 2026-12-27: a shop listing the very same product twice (identical
+        # name, two pages/prices) keeps its cheaper row instead of the whole
+        # shop being dropped from the comparison. Different names under one
+        # key (shades, variants) still exclude the shop, as before.
+        by_store = defaultdict(list)
+        for m in members:
+            by_store[m["source_store"]].append(m)
+        for s_, ms in by_store.items():
+            if len(ms) > 1 and len({re.sub(r"\s+", " ", (m["name"] or "").lower()).strip() for m in ms}) == 1:
+                keep = min(ms, key=lambda m: price(m) or float("inf"))
+                members = [m for m in members if m["source_store"] != s_ or m is keep]
         per_store = Counter(m["source_store"] for m in members)
         bad = {s for s, n in per_store.items() if n > 1}
         if bad:
@@ -300,6 +338,7 @@ def main():
     import psycopg2
     conn = psycopg2.connect(DB_URL)
     cur = conn.cursor()
+    canonicalize_brands(cur)
     cur.execute("SELECT id, source_store, market, brand, name, subtitle, barcode, category, subcategory, price_current "
                 "FROM products WHERE in_stock = true")
     cols = [d[0] for d in cur.description]
