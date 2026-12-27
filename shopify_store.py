@@ -142,6 +142,28 @@ def to_rows(p, base):
 
 DROPPED = defaultdict(list)
 
+# Some shops leave Shopify's "vendor" set to their own name for part of the
+# range (The Beauty Store: ~210 rows, 2026-12-27) — those rows then showed
+# up under brand "The Beauty Store" and never matched other stores. Infer
+# the real brand as the longest known brand the title starts with: brands
+# seen elsewhere in the same feed, plus a few dupe/niche houses that only
+# ever appear under the shop's own name.
+EXTRA_BRANDS = [
+    "Cavalier", "Rayhaan", "Khadlaj", "Auraa Desire", "Montana", "Giardini Di Toscana",
+    "Serge Lutens", "Nicole Miller", "Van Gils", "Sergio Tacchini", "Aquolina", "Nylaa",
+    "Atralia", "Mercedes Benz", "Christian Siriano", "Ellen Tracy", "Rachel Couture",
+]
+_norm = lambda s: re.sub(r"[^a-z0-9]+", " ", (s or "").lower()).strip()
+
+
+def infer_brand(title, known):
+    t = _norm(title) + " "
+    best = None
+    for nv, v in known.items():
+        if nv and t.startswith(nv + " ") and (best is None or len(nv) > len(_norm(best))):
+            best = v
+    return best
+
 
 def run(store, prefix, base, skip_re=None, brand_fix=None, default_cats=None, only_cats=None):
     print("=" * 50)
@@ -149,6 +171,13 @@ def run(store, prefix, base, skip_re=None, brand_fix=None, default_cats=None, on
     print("=" * 50)
     raw = fetch_all(base)
     print(f"Товаров в products.json: {len(raw)}")
+    store_n = _norm(store)
+    known = {_norm(b): b for b in EXTRA_BRANDS}
+    for p in raw:
+        v = (p.get("vendor") or "").strip()
+        if v and _norm(v) != store_n:
+            known.setdefault(_norm(v), v)
+    fixed_brand = 0
     stats, today = Counter(), datetime.now(timezone.utc).strftime("%Y-%m-%d")
     seen, rows = set(), []
     for p in raw:
@@ -156,6 +185,11 @@ def run(store, prefix, base, skip_re=None, brand_fix=None, default_cats=None, on
         if not variants:
             stats["подарки / подарочные карты / наборы-сюрпризы"] += 1
         for r in variants:
+            if _norm(r["brand_name"]) in ("", store_n):
+                guess = infer_brand(r["product_name"], known)
+                if guess:
+                    r["brand_name"] = guess
+                    fixed_brand += 1
             if brand_fix:
                 r["brand_name"] = brand_fix(r["brand_name"], r["product_name"])
             pt = r.pop("_product_type", "")
@@ -171,6 +205,8 @@ def run(store, prefix, base, skip_re=None, brand_fix=None, default_cats=None, on
                 continue
             seen.add(row["external_id"])
             rows.append(row)
+    if fixed_brand:
+        print(f"Бренд восстановлен из названия (vendor = название магазина): {fixed_brand}")
     print(f"Принято: {len(rows)}, со скидкой: {sum(1 for p in rows if p['price_original'])}, "
           f"без подкатегории: {sum(1 for p in rows if not p['subcategory'])}")
     for k, n in stats.most_common():
